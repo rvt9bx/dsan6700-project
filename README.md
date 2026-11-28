@@ -1,7 +1,7 @@
-### Authors: 
-Nkemdibe Okweye, Noelle Martell, Erin Brzusek, and Eleanor Byrd
-
 # movierec
+
+**Authors:**
+Nkemdibe Okweye · Noelle Martell · Erin Brzusek · Eleanor Byrd
 
 A package for solo or group semantic movie recommendations.
 
@@ -12,9 +12,9 @@ The app runs as six containers, defined in `compose.yml`:
 - **app**: FastAPI and the UI on port 8080
 - **qdrant**: the vector database, reachable only by the other containers
 - **ingest**: a one-off job that loads the movies into Qdrant
-- **prometheus**: collects the app's `/metrics` (see [Monitoring](#monitoring)); port 9090 on this machine only
-- **grafana**: the dashboard; port 3000 on this machine only
-- **caddy**: on the instance only, serves the app over HTTPS on ports 80 and 443 (see
+- **prometheus**: collects the app's `/metrics` (see [Monitoring](#monitoring)); port 9090 on the instance
+- **grafana**: the dashboard; port 3000 on the instance
+- **caddy**: on the instance, serves the app over HTTPS on ports 80 and 443 (see
   [Deploying on Jetstream2](#deploying-on-jetstream2))
 
 Start everything except ingest with
@@ -125,8 +125,7 @@ Each request ends with one summary line:
 | `invalid_fields`                       | `Invalid request`        | Which fields a 422 was about (never their values)            |
 
 `level` is `ERROR` when the service failed (5xx), `WARNING` when the caller sent something wrong (4xx), and `INFO`
-otherwise. The app never logs what people typed, a recommendation's contents, or a secret; the tests check this.
-uvicorn's own access log is turned off, because it would print query strings.
+otherwise. The app never logs what people typed, a recommendation's contents, or a secret.
 
 Searching the logs (needs [`jq`](https://jqlang.org/) on the host):
 
@@ -147,15 +146,13 @@ which is easier to read during development; `app.jsonl` is JSON either way.
 ## Monitoring
 
 Prometheus collects the app's `/metrics` every 15 seconds and keeps 30 days of history. Grafana shows it on the
-**Eenie Meenie Movies** dashboard: the SLO and its error budget, requests and errors per route,
-response times, job duration and outcomes, requests turned away by the limits, and recommendation quality (the top
-pick's score and how often a search finds nothing).
+**Eenie Meenie Movies** dashboard.
 
 Both need two settings in `.env`, next to `compose.yml`:
 
 ```bash
-METRICS_TOKEN=<at least 16 characters>     # the app requires it on /metrics, and Prometheus sends it
-GRAFANA_ADMIN_PASSWORD=<a password>        # without it, Grafana's admin password is "admin"
+METRICS_TOKEN=<at least 16 characters>
+GRAFANA_ADMIN_PASSWORD=<a password>
 ```
 
 Generate a token with `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`. After changing either, run
@@ -168,21 +165,13 @@ ssh -N -L 3000:localhost:3000 -L 9090:localhost:9090 exouser@<instance-hostname>
 ```
 
 Then open <http://localhost:3000> and log in as `admin` with `GRAFANA_ADMIN_PASSWORD`; the dashboard is the home
-page. <http://localhost:9090/targets> shows whether Prometheus can reach the app: `movierec` should be `UP`. If it
-is `DOWN` with a 401 or 403, `METRICS_TOKEN` is missing from `.env` or the containers were not restarted after
-adding it.
-
-The data source and dashboard are files in `monitoring/grafana/`, loaded when Grafana starts. Edit the JSON there
-rather than in the Grafana UI, which does not save changes back to git.
+page. <http://localhost:9090/targets> shows whether Prometheus can reach the app.
 
 ## Load testing
 
-`loadtest/locustfile.py` simulates groups using the web page with [Locust](https://locust.io/): each simulated user
-opens the page, submits 1 to 6 descriptions, waits out `Retry-After` when the server is busy, polls the job every
-second (giving up after a minute, like the page), and reads the results, then waits 10 to 30 seconds and goes again.
-Locust lists each request, plus one **FLOW "movie night (submit to results)"** line: the whole wait a person sees.
+`loadtest/locustfile.py` simulates groups using the web page with [Locust](https://locust.io/). 
 
-Run it from your laptop, not the instance, so Locust doesn't compete with the app for the instance's CPU:
+Run it from the laptop, not the instance, so Locust doesn't compete with the app for the instance's CPU:
 
 ```bash
 uv sync --group loadtest
@@ -194,7 +183,7 @@ second (1), and start. Watch the Grafana dashboard (see [Monitoring](#monitoring
 15 minutes: Locust shows what the users saw, and Grafana shows what the server did.
 
 All Locust users come from your laptop's address, so they share one rate limit and most submissions get a 429 after
-the first five. That is a fair test of the limits. To measure how much load the app itself can take, raise the
+the first five. To measure how much load the app itself can take, raise the
 limits for the test in the instance's `.env`, then remove the lines afterwards (`docker compose up -d` after each
 change):
 
@@ -208,8 +197,6 @@ Every request id starts with `locust-`, so load-test lines can be found, or left
 ```bash
 docker compose exec app cat /logs/app.jsonl | jq -c 'select(.request_id | startswith("locust-")) | select(.level == "ERROR")'
 ```
-
-The simulated users never tap "We're watching ...", so the click counts stay real.
 
 ## Deploying on Jetstream2
 
