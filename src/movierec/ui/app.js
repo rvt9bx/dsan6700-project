@@ -19,6 +19,7 @@
 const USE_MOCK = false;
 const POLL_MS = 1000;          // how often to check job status
 const POLL_TIMEOUT_MS = 60000; // give up after a minute
+const BUSY_TRIES = 4;          // when the server is busy, wait and try this many times before showing an error
 
 // The mood map (Cozy/Intense, Light/Dark) is paused until the team decides on it.
 // true = show the map; false = show idea suggestions and a plain poster instead.
@@ -59,6 +60,8 @@ function freshState() {
     texts: [],                // texts[i] = person i's description (kept as they type)
     sealed: [],               // sealed[i] = true once person i has sealed their pick
     noPref: [],               // noPref[i] = true when person i sealed "No preference" (no text)
+    oldTexts: [],             // oldTexts[i] = person i's pick before they chose to change it (hidden until they ask)
+    filters: [],              // filters[i] = {genres, yearMin, yearMax} for person i
     current: 0,               // who is writing now (any order, see nextUnsealed)
     jobId: null,              // the job the API is running for this group
     results: null,            // {movies, members}, built by toResults()
@@ -71,6 +74,9 @@ let state = freshState();
 
 const MAX_NAME = 20;          // characters allowed in a name
 const MAX_PICK = 300;         // characters allowed in a description
+const LAST_NIGHT_KEY = 'eenie:lastNight';  // where this device remembers the last group and picks
+// Phones get the Share menu (Messages, WhatsApp, ...); laptops copy the text instead.
+const CAN_SHARE = !!navigator.share && window.matchMedia('(pointer: coarse)').matches;
 
 // Shortcuts: $('#id') finds one element on the page, $$('.class') finds all matches.
 const $ = (sel) => document.querySelector(sel);
@@ -94,6 +100,7 @@ function people() {
       color: COLORS[i],
       text: state.texts[i] || '',
       noPref: Boolean(state.noPref[i]),
+      filters: filterOf(i),
     };
   });
 }
@@ -130,6 +137,7 @@ function show(screen) {
   $('#announce').hidden = screen !== 'intro';
   $('#band').hidden = screen !== 'intro';
   document.body.classList.toggle('is-intro', screen === 'intro');
+  if (screen === 'intro') renderLastNight();
   renderNav(screen);
   window.scrollTo(0, 0);
 }
@@ -207,8 +215,10 @@ function removePerson(i) {
   state.names.splice(i, 1);
   state.names.push('');
   state.texts.splice(i, 1);
+  state.oldTexts.splice(i, 1);
   state.sealed.splice(i, 1);
   state.noPref.splice(i, 1);
+  state.filters.splice(i, 1);
   state.size -= 1;
   renderSetup();
 }
@@ -295,6 +305,50 @@ function startTurn() {
   show('handoff');
 }
 
+// ---------- FILTERS (each person's own genre and year filters) ----------
+// A filter narrows only that person's own search. Everyone's candidates are then
+// pooled and scored on how well they match each person's description.
+const GENRES = ['Action', 'Adventure', 'Animation', 'Comedy', 'Crime', 'Documentary', 'Drama',
+  'Family', 'Fantasy', 'History', 'Horror', 'Music', 'Mystery', 'Romance',
+  'Science Fiction', 'Thriller', 'War', 'Western'];   // keep in sync with ALLOWED_GENRES in schemas.py
+/** @returns {{genres: string[], yearMin: number|null, yearMax: number|null}} person i's filters (empty if never set) */
+function filterOf(i) { return state.filters[i] || { genres: [], yearMin: null, yearMax: null }; }
+/** Merges changes into the current person's filters and refreshes the summary line. */
+function setFilter(patch) {
+  state.filters[state.current] = { ...filterOf(state.current), ...patch };
+  renderFilterSummary();
+}
+/** @returns {string|null} what is wrong with a year range, or null if it is fine */
+function yearProblem(f) {
+  const bad = (y) => y != null && (y < 1888 || y > 2100);
+  if (bad(f.yearMin) || bad(f.yearMax)) return 'Use years between 1888 and 2100.';
+  if (f.yearMin != null && f.yearMax != null && f.yearMin > f.yearMax) return '"From" can\'t be later than "To".';
+  return null;
+}
+/** Updates "Any genre, any year" (or the chosen genres and years) next to the Filters heading. */
+function renderFilterSummary() {
+  const f = filterOf(state.current);
+  const parts = [];
+  if (f.genres.length) parts.push(f.genres.join(', '));
+  if (f.yearMin != null || f.yearMax != null) parts.push(`${f.yearMin ?? '…'}–${f.yearMax ?? '…'}`);
+  $('#filter-summary').textContent = parts.join(' · ') || 'Any genre, any year';
+}
+/** Draws the current person's filters, so nobody sees the previous person's. */
+function renderFilters() {
+  const f = filterOf(state.current);
+  $('#genre-chips').innerHTML = GENRES.map((g) =>
+    `<button type="button" class="chip" data-genre="${g}" aria-pressed="${f.genres.includes(g)}">${g}</button>`).join('');
+  $('#year-min').value = f.yearMin ?? '';
+  $('#year-max').value = f.yearMax ?? '';
+  $('#year-error').hidden = true;
+  $('#filters').open = f.genres.length > 0 || f.yearMin != null || f.yearMax != null;
+  renderFilterSummary();
+}
+/** @returns {object} one person's filters in the shape the API expects */
+function toApiFilter(p) {
+  return { genres: p.filters.genres, year_min: p.filters.yearMin, year_max: p.filters.yearMax };
+}
+
 /**
  * Shows the input screen for the current person: their avatar and title
  * ("Person 2's turn"), the text box, idea suggestions (or the mood map pin),
@@ -310,9 +364,11 @@ function showInput() {
   $('#input-title').textContent = solo ? 'Your pick' : `${cur.name}'s turn`;
   $('#input-sub').textContent = solo ? 'Describe the movie you want tonight.' : 'Everyone else, look away.';
   $('#pick-text').value = cur.text;
+  $('#old-pick').hidden = !state.oldTexts[state.current];
   $('#pick-text').placeholder = PLACEHOLDERS[state.current % PLACEHOLDERS.length];
   $('#pick-error').hidden = true;
   renderCount();
+  renderFilters();
   $('#seal-btn').textContent = solo ? 'Find my movie' : 'Seal my pick';
   // Someone has to describe a movie, so the last person can't also pass.
   $('#nopref-btn').hidden = solo || all.every((p) => p.i === state.current || (state.sealed[p.i] && p.noPref));
@@ -419,8 +475,18 @@ function movePin(text, color) {
 function seal(noPref = false) {
   const text = noPref ? '' : $('#pick-text').value.trim();
   if (!noPref && !text) { $('#pick-error').hidden = false; return; }
+  if (!noPref) {
+    const problem = yearProblem(filterOf(state.current));
+    if (problem) {
+      $('#year-error').textContent = problem;
+      $('#year-error').hidden = false;
+      $('#filters').open = true;
+      return;
+    }
+  }
   state.texts[state.current] = text;
   state.noPref[state.current] = noPref;
+  state.oldTexts[state.current] = '';
 
   if (state.mode === 'solo') return submitPicks();
 
@@ -433,10 +499,119 @@ function seal(noPref = false) {
   renderEnvelopes();
   show('sealed');
   setTimeout(() => {
-    if (next === -1) return submitPicks();
+    if (next === -1) return showAllSealed();
     state.current = next;
     startTurn();
   }, 1300);
+}
+
+/**
+ * Shows "Everyone's sealed!" once the last pick is in: one last chance for
+ * anyone to change theirs before the search starts (a button per person),
+ * and "Find our movie" to start it.
+ */
+function showAllSealed() {
+  renderEnvelopes();
+  $('#change-list').innerHTML = people().map((p) =>
+    `<button class="swap" data-change="${p.i}">${avatar(p)}${escapeHtml(p.name)}</button>`).join('');
+  show('allsealed');
+}
+
+/**
+ * Opens a person's turn again so they can change their pick. The box starts
+ * empty, so nobody nearby sees what they wrote before; "Show what I wrote"
+ * and "Keep my old pick" bring it back.
+ * @param {number} i the person's index
+ */
+function changePick(i) {
+  if (state.texts[i]) state.oldTexts[i] = state.texts[i];
+  state.texts[i] = '';
+  state.sealed[i] = false;
+  state.current = i;
+  showInput();
+}
+
+// ---------- 4b. LAST NIGHT (saved on this device only) ----------
+
+/**
+ * Remembers who took part and what they wrote, on this device only (the
+ * browser's localStorage; nothing is sent anywhere), so next time "Use last
+ * group" fills them in. Called once the results are in.
+ */
+function saveLastNight() {
+  const saved = { mode: state.mode, size: state.size, names: state.names, texts: people().map((p) => p.text) };
+  try { localStorage.setItem(LAST_NIGHT_KEY, JSON.stringify(saved)); } catch { /* private window: skip */ }
+}
+
+/** @returns {object|null} what saveLastNight() saved, or null if nothing (or storage is blocked) */
+function loadLastNight() {
+  try { return JSON.parse(localStorage.getItem(LAST_NIGHT_KEY)) || null; } catch { return null; }
+}
+
+/**
+ * Shows "Use last group: Ana, Ben, Cy" (or "Use my last pick") on the intro,
+ * when this device has a saved night.
+ */
+function renderLastNight() {
+  const last = loadLastNight();
+  $('#last-night').hidden = !last;
+  if (!last) return;
+  const names = last.names.slice(0, last.size).map((n, i) => n.trim() || `Person ${i + 1}`);
+  $('#last-night').textContent = last.mode === 'solo' ? 'Use my last pick' : `Use last group: ${names.join(', ')}`;
+}
+
+/**
+ * Starts a new night with the saved group: same names, and everyone's old pick
+ * waiting behind "Show what I wrote" / "Keep my old pick" (their box still
+ * starts empty, so nobody sees anyone else's).
+ */
+function useLastNight() {
+  const last = loadLastNight();
+  if (!last) return;
+  state = freshState();
+  state.mode = last.mode;
+  state.size = last.size;
+  state.names = last.names;
+  state.oldTexts = last.texts;
+  if (state.mode === 'solo') return startTurn();
+  renderSetup();
+  show('start');
+}
+
+/**
+ * The text that Share / Copy sends: the movie in front and the next two.
+ * @returns {string}
+ */
+function shareText() {
+  const { movies } = state.results;
+  const pick = movies[state.shown];
+  const name = (m) => (m.year ? `${m.title} (${m.year})` : m.title);
+  const others = movies.filter((m) => m !== pick).slice(0, 2).map(name);
+  return [
+    `🍿 Tonight: ${name(pick)}`,
+    others.length ? `Also close: ${others.join(', ')}` : '',
+    `Picked with Eenie Meenie Movies: ${location.origin}`,
+  ].filter(Boolean).join('\n');
+}
+
+/**
+ * Opens the phone's Share menu with shareText(), or copies it on a laptop
+ * (the button says "Copied!" for 2 seconds). If copying is blocked, shows the
+ * text in a box to copy by hand.
+ */
+async function sharePick() {
+  const text = shareText();
+  if (CAN_SHARE) {
+    try { await navigator.share({ text }); } catch { /* they closed the menu */ }
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    $('#share-btn').textContent = 'Copied!';
+    setTimeout(() => { $('#share-btn').textContent = 'Copy to share'; }, 2000);
+  } catch {
+    window.prompt('Copy this:', text);
+  }
 }
 
 // ---------- 5. API (async job pattern) ----------
@@ -466,13 +641,18 @@ const TOP_K = 8;
 async function submitPicks() {
   setLoadStep(0);
   $('#load-error').hidden = true;
+  $('#load-busy').hidden = true;
   show('loading');
   try {
     const members = people();
-    const { job_id } = await api('POST', '/recommend', {
-      query_texts: members.filter((p) => !p.noPref).map((p) => p.text),
+    const mine = state;
+    const writers = members.filter((p) => !p.noPref);
+    const { job_id } = await startJob({
+      query_texts: writers.map((p) => p.text),
+      filters: writers.map(toApiFilter),
       top_k: TOP_K,
     });
+    if (state !== mine) return;   // they started a new movie night while waiting
     state.jobId = job_id;
     setLoadStep(1);
     await waitForJob(job_id);
@@ -483,10 +663,47 @@ async function submitPicks() {
     state.watchedId = null;
     renderResults();
     show('results');
+    saveLastNight();
   } catch (err) {
     console.error(err);
+    $('#load-busy').hidden = true;
     $('#load-error').hidden = false;
   }
+}
+
+/**
+ * Starts the job with POST /recommend. If the server is busy (429: too many
+ * requests from this device, 503: too many jobs running), it shows
+ * "Lots of people are picking right now" with a countdown of the seconds the
+ * server asks for (Retry-After), then tries again, up to BUSY_TRIES times.
+ * Everyone's picks are kept the whole time.
+ * @param {object} body {query_texts, top_k}
+ * @returns {Promise<object>} {job_id, status}
+ * @throws if it is still busy after BUSY_TRIES, or for any other error
+ */
+async function startJob(body) {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await api('POST', '/recommend', body);
+    } catch (err) {
+      if (!err.busy || tries >= BUSY_TRIES) throw err;
+      await busyCountdown(err.retryAfter);
+    }
+  }
+}
+
+/**
+ * Shows the busy message and counts down, one second at a time.
+ * @param {number} seconds from Retry-After; 5 if the server didn't say, at most 60
+ */
+async function busyCountdown(seconds) {
+  const busy = $('#load-busy');
+  busy.hidden = false;
+  for (let s = Math.min(Math.max(Math.ceil(seconds) || 5, 1), 60); s > 0; s--) {
+    $('#busy-sub').textContent = `Trying again in ${s}s…`;
+    await sleep(1000);
+  }
+  $('#busy-sub').textContent = 'Trying again…';
 }
 
 /**
@@ -534,7 +751,8 @@ function toResults(res, members) {
  * @param {string} path the endpoint, e.g. '/recommend'
  * @param {object} [body] data to send as JSON (POST only)
  * @returns {Promise<object>} the server's JSON reply
- * @throws if the server replies with an error code (404, 500, ...)
+ * @throws if the server replies with an error code (404, 500, ...). The error
+ *   has busy = true for 429 and 503, and retryAfter = the seconds to wait
  */
 async function api(method, path, body) {
   if (USE_MOCK) return mockApi(method, path, body);
@@ -543,7 +761,12 @@ async function api(method, path, body) {
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (!res.ok) throw new Error(`${method} ${path} -> ${res.status}`);
+  if (!res.ok) {
+    const err = new Error(`${method} ${path} -> ${res.status}`);
+    err.busy = res.status === 429 || res.status === 503;
+    err.retryAfter = Number(res.headers.get('Retry-After'));
+    throw err;
+  }
   return res.json();
 }
 
@@ -787,6 +1010,9 @@ document.addEventListener('click', (e) => {
   const removeBtn = e.target.closest('[data-remove]');
   if (removeBtn) { removePerson(Number(removeBtn.dataset.remove)); return; }
 
+  const changeBtn = e.target.closest('[data-change]');
+  if (changeBtn) { changePick(Number(changeBtn.dataset.change)); return; }
+
   const swapBtn = e.target.closest('[data-current]');
   if (swapBtn) { state.current = Number(swapBtn.dataset.current); startTurn(); return; }
 
@@ -802,6 +1028,16 @@ document.addEventListener('click', (e) => {
     return;
   }
 
+  const genreBtn = e.target.closest('[data-genre]');
+  if (genreBtn) {
+    const g = genreBtn.dataset.genre;
+    const cur = filterOf(state.current).genres;
+    const next = cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g];
+    setFilter({ genres: next });
+    genreBtn.setAttribute('aria-pressed', next.includes(g));
+    return;
+  }
+
   const action = e.target.closest('[data-action]')?.dataset.action;
   switch (action) {
     case 'go-intro': show('intro'); break;
@@ -809,12 +1045,14 @@ document.addEventListener('click', (e) => {
       $('#howto').scrollIntoView({ behavior: 'smooth', block: 'center' });
       $('#howto').classList.remove('flash'); void $('#howto').offsetWidth; $('#howto').classList.add('flash');
       break;
-    case 'start-group': state.mode = 'group'; state.texts = []; state.sealed = []; state.noPref = []; renderSetup(); show('start'); break;
-    case 'start-solo': state.mode = 'solo'; state.texts = []; state.sealed = []; state.noPref = []; state.current = 0; startTurn(); break;
+    case 'start-group': state.mode = 'group'; state.texts = []; state.oldTexts = []; state.sealed = []; state.noPref = []; state.filters = []; renderSetup(); show('start'); break;
+    case 'start-solo': state.mode = 'solo'; state.texts = []; state.oldTexts = []; state.sealed = []; state.noPref = []; state.filters = []; state.current = 0; startTurn(); break;
+    case 'last-night': useLastNight(); break;
+    case 'share': sharePick(); break;
     case 'setup': renderSetup(); show('start'); break;
     case 'size-down':
       // The person dropped off the end takes their pick with them.
-      if (state.size > 2) { state.texts[state.size - 1] = ''; state.sealed[state.size - 1] = false; state.noPref[state.size - 1] = false; }
+      if (state.size > 2) { state.texts[state.size - 1] = ''; state.sealed[state.size - 1] = false; state.noPref[state.size - 1] = false; state.filters[state.size - 1] = undefined; }
       state.size = Math.max(2, state.size - 1); renderSetup(); break;
     case 'size-up': state.size = Math.min(6, state.size + 1); renderSetup(); break;
     case 'begin': beginPicks(); break;
@@ -822,7 +1060,15 @@ document.addEventListener('click', (e) => {
     case 'seal': seal(); break;
     case 'no-pref': seal(true); break;
     case 'retry': submitPicks(); break;
-    case 'edit': state.sealed = []; state.current = 0; state.revealed = -1; startTurn(); break;
+    case 'edit':
+      // Everyone writes again, each starting from an empty box (#36)
+      if (state.mode === 'group') people().forEach((p) => { if (p.text) state.oldTexts[p.i] = p.text; state.texts[p.i] = ''; });
+      state.sealed = []; state.current = 0; state.revealed = -1; startTurn(); break;
+    case 'find': submitPicks(); break;
+    case 'show-old':
+      $('#pick-text').value = state.texts[state.current] = state.oldTexts[state.current];
+      $('#old-pick').hidden = true; renderCount(); $('#pick-text').focus(); break;
+    case 'keep-old': $('#pick-text').value = state.oldTexts[state.current]; seal(); break;
     case 'another': showMovie((state.shown + 1) % state.results.movies.length); break;
     case 'watch': logWatch(); break;
     case 'restart':
@@ -841,6 +1087,13 @@ $('#pick-text').addEventListener('input', (e) => {
   $('#pick-error').hidden = true;
   renderCount();
 });
+
+// Typing a year saves it to the current person's filters and clears the error.
+['#year-min', '#year-max'].forEach((sel) => $(sel).addEventListener('input', () => {
+  const read = (s) => { const v = parseInt($(s).value, 10); return Number.isFinite(v) ? v : null; };
+  setFilter({ yearMin: read('#year-min'), yearMax: read('#year-max') });
+  $('#year-error').hidden = true;
+}));
 
 /**
  * Records which movie the group chose when they tap "We're watching ...", then
@@ -892,4 +1145,5 @@ function fitZoom() {
 addEventListener('resize', fitZoom);
 fitZoom();
 
+if (CAN_SHARE) $('#share-btn').textContent = 'Share';
 show('intro');

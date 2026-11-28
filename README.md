@@ -7,13 +7,17 @@ A package for solo or group semantic movie recommendations.
 
 ## Running with Docker
 
-The app runs as three containers, defined in `compose.yml`:
+The app runs as six containers, defined in `compose.yml`:
 
-- **app**: FastAPI and the UI on port 8080, the only published port
+- **app**: FastAPI and the UI on port 8080
 - **qdrant**: the vector database, reachable only by the other containers
 - **ingest**: a one-off job that loads the movies into Qdrant
+- **prometheus**: collects the app's `/metrics` (see [Monitoring](#monitoring)); port 9090 on this machine only
+- **grafana**: the dashboard; port 3000 on this machine only
+- **caddy**: on the instance only, serves the app over HTTPS on ports 80 and 443 (see
+  [Deploying on Jetstream2](#deploying-on-jetstream2))
 
-Start the app and Qdrant with
+Start everything except ingest with
 
 ```bash
 docker compose up -d --build
@@ -35,7 +39,8 @@ Configuration is read from the environment. Copy `.env.example` to `.env` to ove
 ## API
 
 Interactive docs, with every endpoint's request and response schemas, are at `http://localhost:8080/docs` while the
-app is running. On Jetstream2, replace `localhost` with the instance's hostname in the commands below.
+app is running. On Jetstream2, replace `http://localhost:8080` with `https://team01-app.cis240466.projects.jetstream-cloud.org`
+in the commands below.
 
 Recommendations run as background jobs: start one, poll its status until it is `completed`, then get the results.
 These three commands run in order; the first saves the job id in `JOB_ID` for the next two (it needs `python3`):
@@ -52,7 +57,6 @@ The other endpoints:
 curl -s http://localhost:8080/health
 curl -s http://localhost:8080/ready
 curl -s -X POST http://localhost:8080/events/watch -H 'Content-Type: application/json' -d '{"job_id": "test", "movie_id": "546554"}' -w '%{http_code}\n'
-curl -s 'http://localhost:8080/movies/search?q=heist'
 curl -s http://localhost:8080/ -o /dev/null -w '%{http_code}\n'
 ```
 
@@ -76,7 +80,7 @@ Add `-i` to any command to see the status code and headers. What each status cod
 | 411  | A body was sent without a `Content-Length`                      | every `POST`                                   |
 | 413  | The body is over `MAX_BODY_BYTES` (32 KB)                       | every `POST`                                   |
 | 415  | The body is not `Content-Type: application/json`                | every `POST`                                   |
-| 422  | The request was invalid; `detail` names the field and the rule  | `POST /recommend`, `/events/watch`, `/movies/search` |
+| 422  | The request was invalid; `detail` names the field and the rule  | `POST /recommend`, `/events/watch`             |
 | 429  | Too many recommendations from you; wait `Retry-After` seconds   | `POST /recommend`                              |
 | 500  | The job failed on the server; the details are in the app's log  | `/recommend/{job_id}/results`, any unexpected error |
 | 503  | `/ready`: Qdrant is unreachable or the movies are not loaded. `POST /recommend`: too many jobs running; wait `Retry-After` seconds | `/ready`, `POST /recommend` |
@@ -140,14 +144,86 @@ docker compose exec app cat /logs/app.jsonl | jq -c 'select(.event == "watch_cli
 `LOG_LEVEL` (default `INFO`) sets the lowest level logged. `LOG_JSON=false` prints readable text to stdout instead,
 which is easier to read during development; `app.jsonl` is JSON either way.
 
+## Monitoring
+
+Prometheus collects the app's `/metrics` every 15 seconds and keeps 30 days of history. Grafana shows it on the
+**Eenie Meenie Movies** dashboard: the SLO and its error budget, requests and errors per route,
+response times, job duration and outcomes, requests turned away by the limits, and recommendation quality (the top
+pick's score and how often a search finds nothing).
+
+Both need two settings in `.env`, next to `compose.yml`:
+
+```bash
+METRICS_TOKEN=<at least 16 characters>     # the app requires it on /metrics, and Prometheus sends it
+GRAFANA_ADMIN_PASSWORD=<a password>        # without it, Grafana's admin password is "admin"
+```
+
+Generate a token with `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`. After changing either, run
+`docker compose up -d` so the containers pick it up.
+
+Neither port is open to the internet. From your laptop, open an SSH tunnel to the instance and leave it running:
+
+```bash
+ssh -N -L 3000:localhost:3000 -L 9090:localhost:9090 exouser@<instance-hostname>
+```
+
+Then open <http://localhost:3000> and log in as `admin` with `GRAFANA_ADMIN_PASSWORD`; the dashboard is the home
+page. <http://localhost:9090/targets> shows whether Prometheus can reach the app: `movierec` should be `UP`. If it
+is `DOWN` with a 401 or 403, `METRICS_TOKEN` is missing from `.env` or the containers were not restarted after
+adding it.
+
+The data source and dashboard are files in `monitoring/grafana/`, loaded when Grafana starts. Edit the JSON there
+rather than in the Grafana UI, which does not save changes back to git.
+
+## Load testing
+
+`loadtest/locustfile.py` simulates groups using the web page with [Locust](https://locust.io/): each simulated user
+opens the page, submits 1 to 6 descriptions, waits out `Retry-After` when the server is busy, polls the job every
+second (giving up after a minute, like the page), and reads the results, then waits 10 to 30 seconds and goes again.
+Locust lists each request, plus one **FLOW "movie night (submit to results)"** line: the whole wait a person sees.
+
+Run it from your laptop, not the instance, so Locust doesn't compete with the app for the instance's CPU:
+
+```bash
+uv sync --group loadtest
+uv run locust -f loadtest/locustfile.py --host https://<instance-hostname>
+```
+
+Open <http://localhost:8089>, enter the number of users (5 to 10 is a handful of groups) and how many to add per
+second (1), and start. Watch the Grafana dashboard (see [Monitoring](#monitoring)) at the same time, set to the last
+15 minutes: Locust shows what the users saw, and Grafana shows what the server did.
+
+All Locust users come from your laptop's address, so they share one rate limit and most submissions get a 429 after
+the first five. That is a fair test of the limits. To measure how much load the app itself can take, raise the
+limits for the test in the instance's `.env`, then remove the lines afterwards (`docker compose up -d` after each
+change):
+
+```bash
+RECOMMEND_BURST=1000
+RECOMMEND_RATE_PER_MINUTE=1000
+```
+
+Every request id starts with `locust-`, so load-test lines can be found, or left out, in the logs:
+
+```bash
+docker compose exec app cat /logs/app.jsonl | jq -c 'select(.request_id | startswith("locust-")) | select(.level == "ERROR")'
+```
+
+The simulated users never tap "We're watching ...", so the click counts stay real.
+
 ## Deploying on Jetstream2
 
 On the instance (an `m3.small` is enough):
 
 ```bash
 git clone https://github.com/rvt9bx/dsan6700-project.git && cd dsan6700-project
+cp .env.deploy.example .env          # then fill in TMDB_API_KEY, METRICS_TOKEN and GRAFANA_ADMIN_PASSWORD
 docker compose up -d --build
 ```
+
+`.env.deploy.example` sets `COMPOSE_PROFILES=proxy`, so Caddy starts too and serves the app over HTTPS at
+`MOVIEREC_DOMAIN`, with a Let's Encrypt certificate it gets and renews on its own. In Exosphere, the instance's
+firewall must allow ports 80 and 443.
 
 From your laptop, copy the Parquet to the instance, then run ingest there:
 
@@ -167,8 +243,24 @@ to `main`:
 git pull && docker compose up -d --build
 ```
 
-Only port 8080 is published. The containers restart on their own after a reboot or unshelve, but shelving releases the
-public IP, so use the instance's hostname rather than its IP.
+From outside, only ports 80 and 443 answer: the app's 8080 listens on the instance itself only (`APP_BIND=127.0.0.1`),
+as do Prometheus's 9090 and Grafana's 3000, and Qdrant is not published at all. To check, on the instance:
+
+```bash
+docker ps --format 'table {{.Names}}\t{{.Ports}}'
+```
+
+You should see `0.0.0.0:80` and `0.0.0.0:443` for caddy, `127.0.0.1` for app (8080), prometheus (9090) and grafana
+(3000), and nothing for qdrant. From your laptop:
+
+```bash
+curl -I http://team01-app.cis240466.projects.jetstream-cloud.org            # 308, Location: https://...
+curl https://team01-app.cis240466.projects.jetstream-cloud.org/ready        # {"status":"ready"}
+curl -m 5 http://team01-app.cis240466.projects.jetstream-cloud.org:8080     # Failed to connect
+```
+
+The containers restart on their own after a reboot or unshelve, but shelving releases the public IP, so use the
+instance's hostname rather than its IP.
 
 ## Contributing
 

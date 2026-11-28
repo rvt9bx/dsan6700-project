@@ -8,15 +8,18 @@ x-movierec-env: &movierec-env
 services:
   app:
     build: .
-    image: movierec:latest
+    # The image scripts/deploy.sh saved in .env (a published version, pinned by digest); without one,
+    # the local build. On the instance, deploy with the script, not `up --build`
+    image: ${MOVIEREC_IMAGE:-movierec:latest}
     env_file:
       - path: .env
         required: false                         # a fresh clone runs on defaults; copy .env.example to .env to override
     environment:
       <<: *movierec-env
       LOG_DIR: /logs
+      FORWARDED_ALLOW_IPS: "*"                  # trust Caddy's X-Forwarded-For, so rate limits are per real user
     ports:
-      - "8080:8080"                             # the only port we publish
+      - "${APP_BIND:-0.0.0.0}:8080:8080"        # APP_BIND=127.0.0.1 on the instance: from outside, only Caddy answers
     volumes:
       - models:/models                          # embedding weights, downloaded once, shared with ingest
       - logs:/logs                              # usage events survive restarts and rebuilds
@@ -37,11 +40,31 @@ services:
       retries: 5
     restart: unless-stopped
 
+  # Reverse proxy: serves the app over HTTPS at MOVIEREC_DOMAIN and redirects http to https (see Caddyfile).
+  # Started only where COMPOSE_PROFILES=proxy, as on the instance; locally, use the app on port 8080
+  caddy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    profiles: [proxy]
+    ports:
+      - "80:80"                                 # http, only to redirect to https and for Let's Encrypt's check
+      - "443:443"
+      - "443:443/udp"                           # HTTP/3
+    environment:
+      MOVIEREC_DOMAIN: ${MOVIEREC_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data                        # certificates survive restarts, so Caddy doesn't hit Let's Encrypt's limits
+      - caddy-config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
   # One-shot job: embeds the movie Parquet into Qdrant, then exits. Not started by `docker compose up`;
   # run it on purpose with `docker compose run --rm ingest` (add --limit 100 for a quick test)
   ingest:
     build: .
-    image: movierec:latest                      # the same image as app, with a different command
+    image: ${MOVIEREC_IMAGE:-movierec:latest}   # the same image as app, with a different command
     entrypoint: ["movierec-ingest"]
     profiles: [ingest]
     env_file:
@@ -55,7 +78,65 @@ services:
       qdrant:
         condition: service_healthy
 
+  # Collects the app's /metrics every 15 s (monitoring/prometheus/prometheus.yml). Its config can't read
+  # environment variables, so the entrypoint writes METRICS_TOKEN to a file the config points at.
+  # No depends_on app: Prometheus starts fine without it and shows the target as down until it is up
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        printf '%s' "$$METRICS_TOKEN" > /tmp/metrics_token &&
+        exec /bin/prometheus
+        --config.file=/etc/prometheus/prometheus.yml
+        --storage.tsdb.path=/prometheus
+        --storage.tsdb.retention.time=30d
+    environment:
+      METRICS_TOKEN: ${METRICS_TOKEN:-}          # from .env; must match the app's
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus             # 30 days of history, enough for the 28-day SLO window
+    ports:
+      - "127.0.0.1:9090:9090"                   # this machine only; reach it over an SSH tunnel
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Dashboards. The data source and the dashboard are files in monitoring/grafana, loaded at startup
+  grafana:
+    image: grafana/grafana:12.1.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}   # set it in .env on the instance
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/movierec.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana           # users and settings survive restarts
+    ports:
+      - "127.0.0.1:3000:3000"                   # this machine only; reach it over an SSH tunnel
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   models:
   logs:
   qdrant-storage:
+  prometheus-data:
+  grafana-data:
+  caddy-data:
+  caddy-config:

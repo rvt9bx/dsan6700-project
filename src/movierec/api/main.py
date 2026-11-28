@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
@@ -20,18 +20,18 @@ from fastapi.staticfiles import StaticFiles
 from loguru import logger
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
+from movierec import __version__ as APP_VERSION
 from movierec.api import metrics
 from movierec.api.auth import require_operator
 from movierec.api.limits import RateLimiter
 from movierec.api.middleware import log_requests
 from movierec.api.policies import apply_request_policies
 from movierec.api.schemas import (
-    MAX_QUERY_CHARS,
     ErrorMessage,
     HealthStatus,
     JobAccepted,
     JobStatus,
-    MovieRecommendation,
+    PickFilters,
     ReadyStatus,
     RecommendationRequest,
     RecommendationResponse,
@@ -42,11 +42,9 @@ from movierec.logging_setup import configure_logging
 from movierec.retrieval.search import (
     ready_check,
     recommend_for_group,
-    search_movies,
 )
 
 UI_DIR = Path(__file__).resolve().parent.parent / "ui"
-APP_VERSION = "0.1.0"
 
 
 @asynccontextmanager
@@ -89,7 +87,12 @@ JOB_NOT_FOUND = {
 }
 
 
-def _run_recommendation_job(job_id: str, query_texts: list[str], top_k: int) -> None:
+def _run_recommendation_job(
+    job_id: str,
+    query_texts: list[str],
+    top_k: int,
+    filters: list[PickFilters] | None,
+) -> None:
     """Background worker: run the recommendation, update the job, and log how it went.
 
     Logs counts, scores and timings only, never the descriptions themselves.
@@ -99,7 +102,7 @@ def _run_recommendation_job(job_id: str, query_texts: list[str], top_k: int) -> 
         metrics.JOBS_IN_FLIGHT.inc()
         started = time.perf_counter()
         try:
-            result = recommend_for_group(query_texts, top_k)
+            result = recommend_for_group(query_texts, top_k, filters=filters)
         except Exception:
             # The details go to the server log; callers only see that it failed
             with logger.contextualize(duration_ms=_ms_since(started)):
@@ -134,7 +137,7 @@ def _finish_job(job_id: str, outcome: str, started: float) -> None:
     """Record a finished job in the metrics, and start its time-to-live."""
     jobs[job_id]["finished_at"] = time.monotonic()
     metrics.JOBS.labels(outcome=outcome).inc()
-    metrics.JOB_SECONDS.observe(time.perf_counter() - started)
+    metrics.JOB_SECONDS.labels(outcome=outcome).observe(time.perf_counter() - started)
     metrics.JOBS_IN_FLIGHT.dec()
 
 
@@ -205,6 +208,7 @@ def _index_html() -> str:
     html = (UI_DIR / "index.html").read_text(encoding="utf-8")
 
     def versioned(match: re.Match[str]) -> str:
+        """Add the file's content hash to one /static URL."""
         name = match.group(1)
         digest = hashlib.sha256((UI_DIR / name).read_bytes()).hexdigest()[:12]
         return f'"/static/{name}?v={digest}"'
@@ -283,7 +287,13 @@ def submit_recommendation(body: RecommendationRequest, request: Request):
     context = contextvars.copy_context()
     thread = threading.Thread(
         target=context.run,
-        args=(_run_recommendation_job, job_id, body.query_texts, body.top_k),
+        args=(
+            _run_recommendation_job,
+            job_id,
+            body.query_texts,
+            body.top_k,
+            body.filters,
+        ),
         daemon=True,
     )
     thread.start()
@@ -344,21 +354,6 @@ def log_watch(event: WatchEvent) -> None:
     logger.bind(event="watch_click", job_id=event.job_id, movie_id=event.movie_id).info(
         "Watch click"
     )
-
-
-@app.get(
-    "/movies/search",
-    response_model=list[MovieRecommendation],
-    summary="Search movies (placeholder)",
-    tags=["Movies"],
-)
-def movie_search(
-    q: str = Query(
-        ..., min_length=1, max_length=MAX_QUERY_CHARS, description="What to search for"
-    ),
-):
-    """Placeholder for a future search bar: returns fixed sample data for now."""
-    return search_movies(q)
 
 
 @app.get(

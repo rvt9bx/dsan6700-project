@@ -149,9 +149,18 @@ dmypy.json
 *.csv
 *.parquet
 *.jsonl
+*.json
+!**/eval_queries.jsonl
+!**/eval/results/*
 
 # Model cache
 models/
 
 # Usage event logs
 logs/
+
+# Deploy history, written on the instance by scripts/deploy.sh
+deploy.log
+
+# Local Qdrant
+qdrant/

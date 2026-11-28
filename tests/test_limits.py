@@ -206,9 +206,7 @@ def test_turned_away_bodies_are_logged_under_their_route(log_records):
 # ---- Cache-Control
 
 
-@pytest.mark.parametrize(
-    "path", ["/health", "/ready", "/recommend/nope/status", "/movies/search?q=x"]
-)
+@pytest.mark.parametrize("path", ["/health", "/ready", "/recommend/nope/status"])
 def test_api_answers_are_never_stored(monkeypatch, path):
     monkeypatch.setattr(main, "ready_check", lambda: True)  # no Qdrant needed
 
@@ -292,7 +290,7 @@ def test_metric_labels_hold_no_job_ids(metrics_token):
 
 
 def test_a_completed_job_is_counted(monkeypatch):
-    def recommend(query_texts, top_k):
+    def recommend(query_texts, top_k, filters=None):
         movie = MovieRecommendation(id="1", title="Knives Out", group_score=0.8)
         return RecommendationResponse(top_pick=movie, alternates=[])
 
@@ -309,10 +307,20 @@ def test_a_completed_job_is_counted(monkeypatch):
             "movierec_recommend_jobs_total", {"outcome": "completed"}
         )
 
+    def fast_and_completed():
+        # the series the SLO (docs/discussion.md) counts as good: if this test breaks, fix the
+        # SLO panels in monitoring/grafana/dashboards/movierec.json too
+        return REGISTRY.get_sample_value(
+            "movierec_recommend_job_duration_seconds_bucket",
+            {"outcome": "completed", "le": "5.0"},
+        )
+
     before = completed() or 0.0
-    main._run_recommendation_job("job-1", ["a"], 5)
+    before_fast = fast_and_completed() or 0.0
+    main._run_recommendation_job("job-1", ["a"], 5, None)
 
     assert completed() == before + 1
+    assert fast_and_completed() == before_fast + 1
 
 
 # ---- settings
