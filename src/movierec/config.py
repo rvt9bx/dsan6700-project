@@ -22,7 +22,7 @@ class Settings(BaseSettings):
 
     tmdb_api_key: SecretStr | None = Field(
         default=None,
-        description="Hugging Face User Access Token (if using gated/private models)",
+        description="TMDB API key, used only to collect the movie data (movierec-collect)",
     )
     tmdb_base_url: str = Field(
         default="https://api.themoviedb.org/3",
@@ -58,7 +58,7 @@ class Settings(BaseSettings):
     )
     movies_path: Path = Field(
         default=_PROJECT_ROOT / "data" / "clean" / "tmdb_movies.parquet",
-        description="Directory where static movie list lives.",
+        description="The movie data that ingest reads: the Parquet file movierec-collect builds",
     )
 
     # evaluation settings
