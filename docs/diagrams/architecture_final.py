@@ -8,8 +8,8 @@ Run from the repository root (needs Google Chrome for the PNGs):
 
     uv run --no-project --with playwright python docs/diagrams/architecture_final.py
 
-To change a diagram, edit the boxes below and run it again. "Planned" boxes are parts we
-haven't built yet (the backups); when they are built, drop planned=True.
+To change a diagram, edit the boxes below and run it again. A box with planned=True gets a
+PLANNED tag, for a part not built yet; everything shown is built now.
 """
 
 from pathlib import Path
@@ -520,7 +520,6 @@ def technical() -> Svg:
         65,
         "Qdrant snapshot",
         ["scripts/backup.sh, keeps the last 7"],
-        planned=True,
         title_size=14.5,
         line_size=12,
     )
@@ -531,7 +530,6 @@ def technical() -> Svg:
         65,
         "Copy off the instance",
         ["scp to a laptop, off the instance"],
-        planned=True,
         title_size=14.5,
         line_size=12,
     )
@@ -541,8 +539,7 @@ def technical() -> Svg:
         260,
         65,
         "Restore test",
-        ["scripts/restore.sh, then check /ready"],
-        planned=True,
+        ["restore.sh from the laptop copy, /ready"],
         title_size=14.5,
         line_size=12,
     )
@@ -556,8 +553,8 @@ def technical() -> Svg:
         title_size=14.5,
         line_size=12,
     )
-    s.arrow([(290, y + 32), (320, y + 32)], dashed=True, color="#5446B8")
-    s.arrow([(580, y + 32), (610, y + 32)], dashed=True, color="#5446B8")
+    s.arrow([(290, y + 32), (320, y + 32)])
+    s.arrow([(580, y + 32), (610, y + 32)])
 
     # Measurement
     s.text(30, 1145, "Data and measurement (offline)", 19, "#2B2B2B", 700)
@@ -606,7 +603,7 @@ def technical() -> Svg:
         ("qdrant health", "every 10 s, 5 s limit"),
         ("prometheus", "reads /metrics every 15 s; 30 days"),
         ("deploy.sh", "60 s for /health, 300 s for /ready"),
-        ("backup", "600 s per Qdrant snapshot call"),
+        ("backup", "60 s per Qdrant call (measured 2 s)"),
         ("SLO", "99% of jobs finish in 5 s (28 days)"),
     ]
     for i, (where, what) in enumerate(rows):
@@ -623,8 +620,7 @@ def technical() -> Svg:
             ("neutral", "External or pipeline step"),
             ("build", "Offline"),
             ("limit", ""),
-            ("planned", "Not built yet"),
-            ("assumed", "Planned or assumed link"),
+            ("assumed", "Feedback link"),
         ],
     )
     return s
@@ -780,7 +776,7 @@ def solution() -> Svg:
     st = [
         (
             "Movie vectors",
-            ["Qdrant, qdrant-storage volume", "backup: snapshots (planned)"],
+            ["Qdrant, qdrant-storage volume", "backup: snapshots, copied off"],
             False,
         ),
         ("Model weights", ["models volume", "(downloaded again if lost)"], False),
@@ -808,7 +804,6 @@ def solution() -> Svg:
             ("neutral", "Measured or stored"),
             ("build", "Build"),
             ("limit", ""),
-            ("planned", "Not built yet"),
         ],
     )
     return s

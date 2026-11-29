@@ -2,7 +2,7 @@
 
 *Final Project Deliverable 3.* Revised from the Deliverable 2 diagrams ([ARCHITECTURE.md](ARCHITECTURE.md), kept
 as they were) to show the system we built: the reverse proxy, monitoring, the registry, the backups, and where each
-time limit sits. Boxes marked **PLANNED** are not built yet.
+time limit sits.
 
 ## Solution architecture
 
