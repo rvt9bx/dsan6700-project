@@ -12,9 +12,10 @@ import sys
 import urllib.request
 
 BASE = os.environ.get("QDRANT_URL", "http://qdrant:6333")
-# Seconds per request. Deliberately generous: a snapshot or restore of the full collection
-# is the slowest call; its measured time on Jetstream2 is recorded in docs/BACKUP.md
-TIMEOUT = 600
+# Seconds per request. A snapshot or restore of the full collection is the slowest call:
+# 2 s for the 105 MB collection on Jetstream2 (docs/BACKUP.md), so 60 s is about 30 times
+# that, with room for the collection to grow
+TIMEOUT = 60
 
 
 def call(method: str, path: str, body: dict | None = None):

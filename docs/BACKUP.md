@@ -64,10 +64,14 @@ stack with `docker compose up -d`, then run `restore.sh` instead of ingest.
 | Date (UTC) | Where | Snapshot | Points before → after | Backup time | Restore time | Result |
 |---|---|---|---|---|---|---|
 | 2026-11-24 15:08 | Local Docker (test data) | `movies__bge-small-en-v1-5@20261124T150837Z` (460 KB) | 24 → 0 (collection deleted) → 24 | about 1 s | 1 s | Pass: checksum OK, `/ready` went from `not ready` back to `ready`, and a recommendation for "a cozy mystery" returned Knives Out |
-| | Jetstream2 | | | | | |
+| 2026-11-29 22:25 | Jetstream2 (m3.small) | `movies__bge-small-en-v1-5@20261129T222537Z` (105 MB) | 30,854 → 30,854 | 2.0 s | 1.7 s | Pass: copied to a laptop (checksum OK), restored on the instance from the laptop copy (checksum OK), `/ready` stayed `ready`, and a recommendation over https for "a cozy mystery with a twist" returned Clue (1985) |
 
-The backup and restore times on Jetstream2 are what justify the 600 s limit per Qdrant call in
-`scripts/qdrant.py`: it should be several times the slowest one measured.
+How the Jetstream2 test was run: `time scripts/backup.sh` on the instance, `scp` the snapshot to a laptop and
+check it with `shasum -a 256 -c`, `scp` it back into a separate folder (`~/restore-test`), then
+`time scripts/restore.sh ~/restore-test/<file> -y`, so the restore used the copy that had left the instance.
+
+These times justify the 60 s limit per Qdrant call in `scripts/qdrant.py`: about 30 times the slowest call
+measured (2 s for the 105 MB snapshot), which leaves room for the collection to grow.
 
 How the local test was run: `backup.sh`, then delete the collection
 (`DELETE /collections/<collection>`) to simulate losing it, check `/ready` says `not ready`, run `restore.sh`, check
