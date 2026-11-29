@@ -9,7 +9,7 @@ Run from the repository root (needs Google Chrome for the PNGs):
     uv run --no-project --with playwright python docs/diagrams/architecture_final.py
 
 To change a diagram, edit the boxes below and run it again. "Planned" boxes are parts we
-haven't built yet (the registry and the backups); when they are built, drop planned=True.
+haven't built yet (the backups); when they are built, drop planned=True.
 """
 
 from pathlib import Path
@@ -349,7 +349,7 @@ def technical() -> Svg:
             "GET /   the UI",
             "POST /recommend → 202 and a job_id",
             "GET /recommend/{job_id}/status, /results",
-            "POST /events/watch · GET /movies/search",
+            "POST /events/watch",
             "GET /health, /ready, /docs",
             "GET /metrics (needs the Bearer token)",
         ],
@@ -474,7 +474,7 @@ def technical() -> Svg:
         215,
         65,
         "CI · GitHub Actions",
-        ["uv sync --frozen, ruff, mypy, pytest"],
+        ["ruff, mypy, pytest, gitleaks,", "then build + smoke-test image"],
         title_size=14.5,
         line_size=12,
     )
@@ -485,8 +485,7 @@ def technical() -> Svg:
         215,
         65,
         "Registry (GHCR)",
-        ["named by commit, smoke-tested"],
-        planned=True,
+        ["sha-<commit> on merge to main;", "vX.Y.Z on a release tag"],
         title_size=14.5,
         line_size=12,
     )
@@ -495,15 +494,15 @@ def technical() -> Svg:
         y,
         245,
         65,
-        "Deploy on Jetstream2",
-        ["today: git pull, docker compose up -d"],
+        "Deploy · scripts/deploy.sh",
+        ["pull, pin digest, check, log;", "rolls back itself if a check fails"],
         title_size=14.5,
         line_size=12,
     )
     for a, b in [(130, 160), (260, 290), (505, 535)]:
         s.arrow([(a, y + 32), (b, y + 32)])
-    s.arrow([(630, y + 32), (660, y + 32)], dashed=True, color="#5446B8")
-    s.arrow([(875, y + 32), (905, y + 32)], dashed=True, color="#5446B8")
+    s.arrow([(630, y + 32), (660, y + 32)])
+    s.arrow([(875, y + 32), (905, y + 32)])
     s.arrow(
         [(1027, y), (1027, 860)],
         label="ships to the instance",
@@ -520,7 +519,7 @@ def technical() -> Svg:
         260,
         65,
         "Qdrant snapshot",
-        ["of the movie collection (qdrant-storage)"],
+        ["scripts/backup.sh, keeps the last 7"],
         planned=True,
         title_size=14.5,
         line_size=12,
@@ -531,7 +530,7 @@ def technical() -> Svg:
         260,
         65,
         "Copy off the instance",
-        ["so losing the instance doesn't lose it"],
+        ["scp to a laptop, off the instance"],
         planned=True,
         title_size=14.5,
         line_size=12,
@@ -542,7 +541,7 @@ def technical() -> Svg:
         260,
         65,
         "Restore test",
-        ["into a fresh Qdrant, then check /ready"],
+        ["scripts/restore.sh, then check /ready"],
         planned=True,
         title_size=14.5,
         line_size=12,
@@ -567,7 +566,7 @@ def technical() -> Svg:
         ("Movie data", ["TMDB API + IMDb → Parquet"]),
         ("Eval set", ["MovieLens tag genome"]),
         ("Recommender code", ["embed + Qdrant"]),
-        ("Eval results", ["Precision@K, Recall@K, nDCG"]),
+        ("Eval results", ["Precision, Recall, nDCG, MRR"]),
         ("Update recommender", ["findings become issues"]),
     ]
     for i, (t, ls) in enumerate(boxes):
@@ -586,7 +585,7 @@ def technical() -> Svg:
 
     # Time limits table
     tx, ty = 1170, 895
-    s.rect(tx, ty, 322, 335, "#FFFFFF", LIMIT["stroke"], r=12, width=1.4)
+    s.rect(tx, ty, 322, 360, "#FFFFFF", LIMIT["stroke"], r=12, width=1.4)
     s.text(
         tx + 16,
         ty + 28,
@@ -606,10 +605,12 @@ def technical() -> Svg:
         ("app health", "every 30 s, 5 s limit, 2 min to start"),
         ("qdrant health", "every 10 s, 5 s limit"),
         ("prometheus", "reads /metrics every 15 s; 30 days"),
+        ("deploy.sh", "60 s for /health, 300 s for /ready"),
+        ("backup", "600 s per Qdrant snapshot call"),
         ("SLO", "99% of jobs finish in 5 s (28 days)"),
     ]
     for i, (where, what) in enumerate(rows):
-        yy = ty + 56 + i * 25.5
+        yy = ty + 56 + i * 24
         s.text(tx + 16, yy, where, 12, "#2B2B2B", 700)
         s.text(tx + 108, yy, what, 12, "#5C5A55")
 
@@ -790,7 +791,7 @@ def solution() -> Svg:
         ("Config and secrets", [".env on the instance,", "never in git"], False),
         ("Last group", ["browser localStorage,", "this device only"], False),
         ("Code and decisions", ["GitHub: issues, PRs, docs"], False),
-        ("Images", ["GitHub Container Registry"], True),
+        ("Images", ["GHCR, by commit and tag;", "deploy.log on the instance"], False),
     ]
     for i, (t, ls, planned) in enumerate(st):
         x = X0 + (i % 5) * (w5 + g5)
