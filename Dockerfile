@@ -14,7 +14,9 @@
 #   the movie data  the Parquet file, mounted read-only at /data; not in git and not in the image
 #   the usage logs  events.jsonl, written by the app to the /logs volume
 #   configuration   the environment at run time (.env and compose.yml), never copied into the image
-FROM python:3.12-slim
+# Pinned to the exact image by digest (the tag is for people), so a new Python release can't change
+# the image without a commit. To update: docker buildx imagetools inspect python:3.12-slim
+FROM python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 ENV PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \

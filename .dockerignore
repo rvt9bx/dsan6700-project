@@ -1,7 +1,9 @@
 .git
 .github
 .venv
-.env
+# Every env file (.env, .env.local, .env.deploy, ...) stays out of the image; only the examples go in
+.env*
+!.env*.example
 **/__pycache__
 .pytest_cache
 .ruff_cache
