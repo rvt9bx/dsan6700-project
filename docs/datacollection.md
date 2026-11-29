@@ -2,7 +2,7 @@
 
 ## Application
 
-The data collection pipeline is orchestrated by `src/movierec/datacollection/pipeline.py` and exposed via the `movierec-collect` CLI entrypoint. Running the pipeline executes three sequential steps: downloading raw IMDb datasets (`imdb_download.py`), filtering and merging the IMDb tables (`imdb_cleaning.py`), and enriching the resulting movie list with metadata from the TMDB API (`initial_tmdb_scrape.py`).
+The data collection pipeline is orchestrated by `src/movierec/datacollection/pipeline.py` and exposed via the `movierec-collect` CLI entrypoint. Running the pipeline executes three sequential steps: downloading raw IMDb datasets (`imdb_download.py`), filtering and merging the IMDb tables (`imdb_cleaning.py`), and enriching the resulting movie list with metadata from the TMDB API (`initial_tmdb_scrape.py`). This is required to create the file containing the movie information that the application can recommend.
 
 ### Running the Pipeline
 
