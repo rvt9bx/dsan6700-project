@@ -61,3 +61,5 @@ movierec-eval-compare = "movierec.evaluation.compare_retrieval:main"
 [tool.ruff.lint]
 # loguru's logger counts as a logger, so `except Exception` that logs the error is allowed
 logger-objects = ["loguru.logger"]
+# loguru uses {} placeholders, this fixes the ruff stdlib %-style arg-count false positive checks 
+extend-ignore = ["PLE1205", "PLE1206"]

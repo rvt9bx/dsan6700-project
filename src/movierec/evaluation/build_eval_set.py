@@ -28,19 +28,21 @@ from __future__ import annotations
 
 import argparse
 import json
-import logging
 import random
 import re
+import sys
 import unicodedata
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 import pandas as pd
+from loguru import logger
 
 from movierec.config import settings
 from movierec.retrieval.data import iter_movies
-
-logger = logging.getLogger("build_eval_set")
 
 # --------------------------------------------------------------------------- tag filtering
 # Tags that aren't descriptions of what a movie is about (awards, quality judgements, numbers)
@@ -67,7 +69,8 @@ EXCLUDE_PATTERNS = [
 ]
 
 
-def tag_allowed(tag: str, patterns: list[re.Pattern]) -> bool:
+def tag_allowed(tag: str, patterns: list[re.Pattern[str]]) -> bool:
+    """Return True if `tag` is long enough and matches none of the exclusion patterns."""
     t = tag.strip().lower()
     return len(t) >= 3 and not any(p.search(t) for p in patterns)
 
@@ -92,7 +95,7 @@ def title_key(title: str, year: int | None = None) -> tuple[str, int | None]:
 
 
 def build_item_to_tmdb(
-    records,
+    records: Iterable[Any],
     links_path: Path | None,
 ) -> dict[int, int]:
     """MovieLens item_id -> TMDB id, restricted to TMDB ids present in `records`."""
@@ -105,7 +108,7 @@ def build_item_to_tmdb(
         for movie_id, tmdb_id in zip(links["movieId"], links["tmdbId"].astype("int64")):
             if int(tmdb_id) in tmdb_ids:
                 mapping[int(movie_id)] = int(tmdb_id)
-        logger.info("links.csv mapped %d movies", len(mapping))
+        logger.info("links.csv mapped {} movies", len(mapping))
 
     if not mapping:
         raise SystemExit(
@@ -117,7 +120,7 @@ def build_item_to_tmdb(
 # --------------------------------------------------------------------------- scores
 def load_score_matrix(
     scores_path: Path, item_to_tmdb: dict[int, int], chunksize: int = 2_000_000
-) -> tuple[np.ndarray, list[str], np.ndarray]:
+) -> tuple[npt.NDArray[np.float32], list[str], npt.NDArray[Any]]:
     """Return (scores [movies x tags], tag names, tmdb id per row)."""
     keep = set(item_to_tmdb)
     parts = []
@@ -133,12 +136,13 @@ def load_score_matrix(
     # two MovieLens ids could map to the same TMDB id: keep the first
     df = df.drop_duplicates(subset=["tmdb_id", "tag"])
     wide = df.pivot(index="tmdb_id", columns="tag", values="score").fillna(-1.0)
-    logger.info("score matrix: %d movies x %d tags", *wide.shape)
+    logger.info("score matrix: {} movies x {} tags", *wide.shape)
     return wide.to_numpy(dtype=np.float32), list(wide.columns), wide.index.to_numpy()
 
 
 # --------------------------------------------------------------------------- query text
 def _a(phrase: str) -> str:
+    """Prefix `phrase` with the indefinite article 'a' or 'an'."""
     return ("an " if phrase[:1].lower() in "aeiou" else "a ") + phrase
 
 
@@ -161,6 +165,7 @@ MULTI_TEMPLATES = [
 
 
 def make_query(tags: list[str], rng: random.Random) -> str:
+    """Render one or two tags into a natural-language query using a random template."""
     if len(tags) == 1:
         t = tags[0]
         return rng.choice(SINGLE_TEMPLATES).format(tag=t, a_tag=_a(t))
@@ -170,9 +175,9 @@ def make_query(tags: list[str], rng: random.Random) -> str:
 
 # --------------------------------------------------------------------------- generation
 def generate(
-    S: np.ndarray,
+    S: npt.NDArray[np.float32],
     tags: list[str],
-    tmdb_ids: np.ndarray,
+    tmdb_ids: npt.NDArray[Any],
     allowed: list[int],
     n_single: int,
     n_multi: int,
@@ -180,12 +185,14 @@ def generate(
     min_relevant: int,
     max_relevant: int,
     rng: random.Random,
-) -> list[dict]:
+) -> list[dict[str, Any]]:
+    """Build single- and multi-tag eval items with their relevant TMDB ids and queries."""
     high = S >= min_score  # movies x tags boolean
 
     def top_ids(
-        mask: np.ndarray, rank_scores: np.ndarray
+        mask: npt.NDArray[np.bool_], rank_scores: npt.NDArray[np.float32]
     ) -> tuple[list[int], list[float]]:
+        """Return the top `max_relevant` TMDB ids (and scores) among `mask`, best first."""
         idx = np.where(mask)[0]
         idx = idx[np.argsort(-rank_scores[idx])][:max_relevant]
         return [int(tmdb_ids[i]) for i in idx], [
@@ -194,14 +201,14 @@ def generate(
 
     usable = [j for j in allowed if high[:, j].sum() >= min_relevant]
     logger.info(
-        "%d / %d tags are usable (>= %d movies at score >= %.2f)",
+        "{} / {} tags are usable (>= {} movies at score >= {:.2f})",
         len(usable),
         len(tags),
         min_relevant,
         min_score,
     )
 
-    items: list[dict] = []
+    items: list[dict[str, Any]] = []
     seen: set[tuple[int, ...]] = set()
 
     # single-tag queries
@@ -241,7 +248,7 @@ def generate(
         seen.add((i, j))
         n_made += 1
     if n_made < n_multi:
-        logger.warning("only built %d / %d multi-tag queries", n_made, n_multi)
+        logger.warning("only built {} / {} multi-tag queries", n_made, n_multi)
 
     for item in items:
         item["query"] = make_query(item["tags"], rng)
@@ -250,6 +257,7 @@ def generate(
 
 # --------------------------------------------------------------------------- main
 def build_parser() -> argparse.ArgumentParser:
+    """Build the command-line argument parser."""
     p = argparse.ArgumentParser(description="Tag Genome -> retrieval eval set (JSONL)")
     p.add_argument("--n-single", type=int, default=250)
     p.add_argument("--n-multi", type=int, default=200)
@@ -268,8 +276,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Build the eval set (or list usable tags) and return a process exit code."""
     args = build_parser().parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    # mirror the old logging.basicConfig(level=INFO): loguru defaults to DEBUG
+    logger.remove()
+    logger.add(sys.stderr, level="INFO", format="{level} {message}")
     rng = random.Random(42)
 
     movies_path = Path(settings.movies_path)
@@ -280,25 +291,26 @@ def main(argv: list[str] | None = None) -> int:
     if not tags_path.exists():
         raise SystemExit(f"Tag Genome scores file not found: {tags_path}")
     if not links_path.exists():
-        raise SystemExit("links file not found (%s)", links_path)
+        raise SystemExit(f"links file not found ({links_path})")
 
     records = list(iter_movies(movies_path))
-    logger.info("%d searchable movies (title + overview present)", len(records))
+    logger.info("{} searchable movies (title + overview present)", len(records))
 
     item_to_tmdb = build_item_to_tmdb(records, links_path)
-    logger.info("%d Tag Genome movies map onto your collection", len(item_to_tmdb))
+    logger.info("{} Tag Genome movies map onto your collection", len(item_to_tmdb))
 
     S, tags, tmdb_ids = load_score_matrix(tags_path, item_to_tmdb)
 
     # decide which tags may be used
     pats = [re.compile(p) for p in EXCLUDE_PATTERNS]
     allowed = [j for j, t in enumerate(tags) if tag_allowed(t, pats)]
-    logger.info("%d / %d tags pass the filters", len(allowed), len(tags))
+    logger.info("{} / {} tags pass the filters", len(allowed), len(tags))
 
     if args.list_tags:
         high = (S >= args.min_score).sum(axis=0)
+        # plain stdout (not the logger) so the tag list stays pipeable
         for j in sorted(allowed, key=lambda j: tags[j]):
-            print(f"{tags[j]}\t{int(high[j])}")
+            sys.stdout.write(f"{tags[j]}\t{int(high[j])}\n")
         return 0
 
     items = generate(
@@ -320,7 +332,7 @@ def main(argv: list[str] | None = None) -> int:
             f.write(json.dumps(item, ensure_ascii=False) + "\n")
     sizes = [len(i["relevant_ids"]) for i in items]
     logger.info(
-        "wrote %d queries to %s (relevant per query: min %d, median %d, max %d)",
+        "wrote {} queries to {} (relevant per query: min {}, median {}, max {})",
         len(items),
         output_path,
         min(sizes),

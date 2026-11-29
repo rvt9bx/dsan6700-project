@@ -25,6 +25,9 @@ from collections import defaultdict
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
+from typing import Any
+
+from loguru import logger
 
 from movierec.config import settings
 from movierec.retrieval import Retriever
@@ -73,9 +76,9 @@ def query_metrics(
 
 
 # --------------------------------------------------------------------------- eval file
-def load_eval_set(path: Path) -> list[dict]:
+def load_eval_set(path: Path) -> list[dict[str, Any]]:
     """Read eval_queries.jsonl -> [{"query", "relevant" (set of tmdb ids), "kind"}]."""
-    rows = []
+    rows: list[dict[str, Any]] = []
     with path.open() as f:
         for line in f:
             obj = json.loads(line)
@@ -103,7 +106,7 @@ def write_results(
     eval_file: Path,
     output_dir: Path,
 ) -> Path:
-    """Write evaluation results to a JSON file."""
+    """Write evaluation results to a timestamped JSON file and return its path."""
     output_dir.mkdir(parents=True, exist_ok=True)
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -131,6 +134,7 @@ def write_results(
 
 # --------------------------------------------------------------------------- main
 def build_parser() -> argparse.ArgumentParser:
+    """Build the command-line argument parser."""
     p = argparse.ArgumentParser(description="Vector search vs BM25 on an eval set")
     p.add_argument(
         "eval_file",
@@ -150,13 +154,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run both retrievers over the eval set, report metrics and return an exit code."""
     args = build_parser().parse_args(argv)
     ks = sorted(set(args.k))
     max_k = ks[-1]
 
     rows = load_eval_set(args.eval_file)
     queries = [r["query"] for r in rows]
-    print(f"{len(rows)} queries from {args.eval_file}")
+    logger.info("{} queries from {}", len(rows), args.eval_file)
 
     vec = Retriever.from_settings(settings)
     vec.warmup()
@@ -166,9 +171,11 @@ def main(argv: list[str] | None = None) -> int:
     all_relevant = sorted({i for r in rows for i in r["relevant"]})
     present = vec.store.existing_ids(all_relevant)
     if len(present) < len(all_relevant):
-        print(
-            f"warning: only {len(present)}/{len(all_relevant)} relevant ids exist in the "
-            "Qdrant collection; recall is capped for both methods"
+        logger.warning(
+            "only {}/{} relevant ids exist in the Qdrant collection; "
+            "recall is capped for both methods",
+            len(present),
+            len(all_relevant),
         )
 
     # each method -> one ranked list of tmdb ids per query
@@ -203,16 +210,16 @@ def main(argv: list[str] | None = None) -> int:
         summaries[name] = {
             method: summarise(pq, idx) for method, pq in per_query.items()
         }
-        # Print brief summary to console
-        print(f"\n{name} ({len(idx)} queries, MRR over top {max_k})")
+        # Log brief summary to console
+        logger.info("{} ({} queries, MRR over top {})", name, len(idx), max_k)
         for method, vals in summaries[name].items():
             metric_str = "  ".join(f"{m}={vals[m]:.3f}" for m in vals)
-            print(f"  {method:<8} {metric_str}")
+            logger.info("  {:<8} {}", method, metric_str)
 
     # Write detailed results to file
     output_dir = settings.project_root / "data" / "eval" / "results"
     output_file = write_results(summaries, groups, ks, args.eval_file, output_dir)
-    print(f"\nResults written to {output_file}")
+    logger.info("Results written to {}", output_file)
 
     return 0
 
