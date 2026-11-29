@@ -9,6 +9,9 @@ from loguru import logger
 from movierec.config import settings
 from movierec.logging_setup import configure_logging
 
+# (connect, read) timeouts in seconds; the read timeout is per chunk, not per file
+REQUEST_TIMEOUT_S = (10, 60)
+
 # Define the IMDb datasets to download
 DATASETS = [
     "title.basics.tsv.gz",
@@ -32,7 +35,7 @@ def download_imdb_datasets() -> None:
         log = logger.bind(file=filename)
         log.info("Starting download")
         try:
-            response = requests.get(url, stream=True)
+            response = requests.get(url, stream=True, timeout=REQUEST_TIMEOUT_S)
             response.raise_for_status()
 
             # Save the compressed .gz file

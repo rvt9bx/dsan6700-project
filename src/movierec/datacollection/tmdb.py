@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import time
 
 import requests
@@ -10,6 +11,7 @@ from loguru import logger
 from movierec.config import settings
 
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+REQUEST_TIMEOUT_S = 10.0
 BASE_URL = settings.tmdb_base_url
 
 
@@ -33,6 +35,14 @@ def describe_error(error: Exception) -> str:
     return f"{type(error).__name__} {status}" if status else type(error).__name__
 
 
+def _backoff_delay(base_backoff: float, attempt: int) -> float:
+    """Exponential backoff for `attempt` (0-based), scaled by random jitter of +/-50%.
+
+    Jitter stops many clients that failed together from retrying in lockstep.
+    """
+    return base_backoff * (2**attempt) * random.uniform(0.5, 1.5)
+
+
 def _get_json_with_retry(
     url: str,
     params: dict,
@@ -42,13 +52,13 @@ def _get_json_with_retry(
     """Perform a GET request with exponential backoff on transient failures."""
     for attempt in range(max_retries + 1):
         try:
-            response = requests.get(url, params=params)
+            response = requests.get(url, params=params, timeout=REQUEST_TIMEOUT_S)
             if response.status_code in RETRYABLE_STATUS_CODES and attempt < max_retries:
                 retry_after = response.headers.get("Retry-After")
                 sleep_s = (
                     float(retry_after)
                     if retry_after and retry_after.isdigit()
-                    else base_backoff * (2**attempt)
+                    else _backoff_delay(base_backoff, attempt)
                 )
                 logger.bind(
                     status=response.status_code,
@@ -69,7 +79,7 @@ def _get_json_with_retry(
         except (requests.exceptions.RequestException, ValueError) as e:
             if attempt >= max_retries:
                 raise
-            sleep_s = base_backoff * (2**attempt)
+            sleep_s = _backoff_delay(base_backoff, attempt)
             logger.bind(
                 error=describe_error(e),
                 url=url,

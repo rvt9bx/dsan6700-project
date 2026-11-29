@@ -31,12 +31,16 @@ LINKS_URL = "https://files.grouplens.org/datasets/movielens/ml-latest.zip"
 CHUNK_BYTES = 1024 * 1024
 LOG_EVERY_BYTES = 100 * CHUNK_BYTES
 USER_AGENT = "movierec-eval-downloader"
+TIMEOUT_S = 60.0
 
 
 def download(url: str, dest: Path) -> None:
     """Stream `url` to `dest`, logging progress."""
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request) as response, dest.open("wb") as out:
+    with (
+        urllib.request.urlopen(request, timeout=TIMEOUT_S) as response,
+        dest.open("wb") as out,
+    ):
         total = int(response.headers.get("Content-Length") or 0)
         done = next_log = 0
         while chunk := response.read(CHUNK_BYTES):
