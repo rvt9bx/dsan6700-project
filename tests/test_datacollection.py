@@ -7,7 +7,11 @@ import requests
 from pydantic import SecretStr
 
 from movierec.config import Settings, settings
-from movierec.datacollection.tmdb import get_movie_id, get_movie_info
+from movierec.datacollection.tmdb import (
+    REQUEST_TIMEOUT_S,
+    get_movie_id,
+    get_movie_info,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -93,6 +97,7 @@ class TestGetMovieInfo:
         mock_get.assert_called_once_with(
             f"{settings.tmdb_base_url}/movie/546554",
             params={"api_key": "test-dummy-key"},
+            timeout=REQUEST_TIMEOUT_S,
         )
 
     @patch("movierec.datacollection.tmdb.get_movie_id")

@@ -31,12 +31,16 @@ LINKS_URL = "https://files.grouplens.org/datasets/movielens/ml-latest.zip"
 CHUNK_BYTES = 1024 * 1024
 LOG_EVERY_BYTES = 100 * CHUNK_BYTES
 USER_AGENT = "movierec-eval-downloader"
+TIMEOUT_S = 60.0
 
 
 def download(url: str, dest: Path) -> None:
     """Stream `url` to `dest`, logging progress."""
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request) as response, dest.open("wb") as out:
+    with (
+        urllib.request.urlopen(request, timeout=TIMEOUT_S) as response,
+        dest.open("wb") as out,
+    ):
         total = int(response.headers.get("Content-Length") or 0)
         done = next_log = 0
         while chunk := response.read(CHUNK_BYTES):
@@ -44,9 +48,9 @@ def download(url: str, dest: Path) -> None:
             done += len(chunk)
             if done >= next_log:
                 of_total = f" of {total / 1e6:,.0f} MB" if total else ""
-                logger.info(" downloaded %s MB%s", f"{done / 1e6:,.0f}", of_total)
+                logger.info(" downloaded {} MB{}", f"{done / 1e6:,.0f}", of_total)
                 next_log = done + LOG_EVERY_BYTES
-    logger.info(" download complete (%s MB)", f"{done / 1e6:,.0f}")
+    logger.info(" download complete ({} MB)", f"{done / 1e6:,.0f}")
 
 
 def extract_member(zip_path: Path, filename: str, dest: Path) -> None:
@@ -62,14 +66,14 @@ def extract_member(zip_path: Path, filename: str, dest: Path) -> None:
         with zf.open(matches[0]) as src, partial.open("wb") as out:
             shutil.copyfileobj(src, out, CHUNK_BYTES)
         partial.replace(dest)  # only appears once fully written
-    logger.info("  extracted %s -> %s", matches[0], dest)
+    logger.info("  extracted {} -> {}", matches[0], dest)
 
 
 def fetch(url: str, targets: dict[str, Path], force: bool = False) -> None:
     """Download one archive and extract `targets` ({member filename: destination})."""
     todo = {name: dest for name, dest in targets.items() if force or not dest.exists()}
     if not todo:
-        logger.info("Already present, skipping %s", url)
+        logger.info("Already present, skipping {}", url)
         return
 
     work_dir = next(iter(todo.values())).parent
@@ -77,13 +81,14 @@ def fetch(url: str, targets: dict[str, Path], force: bool = False) -> None:
     # temp folder lives next to the data so the (large) archive stays on the same disk
     with tempfile.TemporaryDirectory(dir=work_dir, prefix=".download_") as tmp:
         archive = Path(tmp) / "archive.zip"
-        logger.info("Downloading %s", url)
+        logger.info("Downloading {}", url)
         download(url, archive)
         for name, dest in todo.items():
             extract_member(archive, name, dest)
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the command-line argument parser."""
     p = argparse.ArgumentParser(description="Download the MovieLens evaluation data")
     p.add_argument(
         "--force", action="store_true", help="re-download even if files exist"
@@ -96,6 +101,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the downloader and return a process exit code."""
     args = build_parser().parse_args(argv)
     tags_path = Path(settings.tags_path)
     links_path = Path(settings.links_path)
