@@ -9,7 +9,6 @@ and nothing touches Qdrant, embeddings or the network.
 from __future__ import annotations
 
 import json
-import logging
 import math
 import random
 from pathlib import Path
@@ -19,6 +18,7 @@ from unittest.mock import MagicMock
 import numpy as np
 import pandas as pd
 import pytest
+from loguru import logger
 
 import movierec.evaluation.build_eval_set as bes
 import movierec.evaluation.compare_retrieval as cr
@@ -40,6 +40,39 @@ def read_jsonl(path: Path) -> list[dict]:
 def hits(ids: list[int]) -> list[SimpleNamespace]:
     """Stand-in for Hit objects: the compare script only reads .tmdb_id."""
     return [SimpleNamespace(tmdb_id=i) for i in ids]
+
+
+class LogCapture:
+    """Messages the code under test sent to loguru, as (LEVEL, message) pairs."""
+
+    def __init__(self) -> None:
+        self.records: list[tuple[str, str]] = []
+
+    @property
+    def text(self) -> str:
+        """All captured messages joined into one string."""
+        return "\n".join(message for _, message in self.records)
+
+    def at_level(self, level: str) -> list[str]:
+        """Messages logged at exactly `level` (e.g. "WARNING")."""
+        return [message for name, message in self.records if name == level]
+
+
+@pytest.fixture
+def logs():
+    """Capture loguru output (pytest's caplog only sees stdlib logging)."""
+    capture = LogCapture()
+    handler_id = logger.add(
+        lambda m: capture.records.append((m.record["level"].name, m.record["message"])),
+        level="DEBUG",
+    )
+    yield capture
+    try:
+        logger.remove(handler_id)
+    except (
+        ValueError
+    ):  # something (e.g. build_eval_set.main) already removed every sink
+        pass
 
 
 # =========================================================================== build_eval_set
@@ -320,10 +353,9 @@ def test_generate_is_reproducible_and_fills_queries(score_matrix):
         assert all(isinstance(i, int) for i in item["relevant_ids"])
 
 
-def test_generate_warns_when_it_cannot_build_enough_multi_queries(score_matrix, caplog):
-    with caplog.at_level(logging.WARNING, logger="build_eval_set"):
-        run_generate(score_matrix, n_single=0, n_multi=50)
-    assert "multi-tag queries" in caplog.text
+def test_generate_warns_when_it_cannot_build_enough_multi_queries(score_matrix, logs):
+    run_generate(score_matrix, n_single=0, n_multi=50)
+    assert any("multi-tag queries" in m for m in logs.at_level("WARNING"))
 
 
 # ---- main ------------------------------------------------------------------
@@ -542,12 +574,11 @@ def load_results(env) -> dict:
     return json.loads(files[0].read_text())
 
 
-def test_compare_main_computes_and_saves_metrics(cr_env, capsys):
+def test_compare_main_computes_and_saves_metrics(cr_env, logs):
     assert cr.main([str(cr_env.eval_file), "--k", "2"]) == 0
 
-    out = capsys.readouterr().out
-    assert "2 queries" in out and "Results written to" in out
-    assert "warning" not in out
+    assert "2 queries" in logs.text and "Results written to" in logs.text
+    assert not logs.at_level("WARNING")
 
     data = load_results(cr_env)
     assert data["cutoffs_k"] == [2]
@@ -581,10 +612,10 @@ def test_compare_main_searches_down_to_the_largest_k(cr_env):
     assert set(metrics) == {"P@1", "R@1", "nDCG@1", "P@3", "R@3", "nDCG@3", "MRR"}
 
 
-def test_compare_main_warns_about_relevant_ids_missing_from_qdrant(cr_env, capsys):
+def test_compare_main_warns_about_relevant_ids_missing_from_qdrant(cr_env, logs):
     cr_env.vec.store.existing_ids.return_value = {1, 2, 3}  # id 4 was never ingested
     cr.main([str(cr_env.eval_file), "--k", "2"])
-    assert "only 3/4 relevant ids" in capsys.readouterr().out
+    assert any("only 3/4 relevant ids" in m for m in logs.at_level("WARNING"))
 
 
 def test_compare_main_single_kind_has_only_the_all_group(cr_env):
