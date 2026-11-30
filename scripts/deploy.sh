@@ -106,3 +106,18 @@ if [[ -n "${ROLLBACK_FROM:-}" ]]; then
 fi
 log "ok"
 echo "Deployed $version ($new). Logged in $LOG_FILE."
+
+# Keep the disk from filling up: each version is a ~730 MB image, and the instance's disk is 19 GB, about
+# half of it the operating system. Keep the image now running and the previous one, so a rollback to it is
+# instant; delete our older app images. Any of them can be pulled again from the registry, so a rollback
+# further back still works: deploy.sh pulls first. Other images (Qdrant, Caddy, ...) and volumes are untouched
+echo "==> Removing older app images (keeping this one and the previous one)"
+keep=("$expected")
+if [[ "$previous" == "$REGISTRY:"* ]] && prev_id="$(docker image inspect --format '{{.Id}}' "$previous" 2>/dev/null)"; then
+  keep+=("$prev_id")
+fi
+docker images "$REGISTRY" --format '{{.ID}} {{.Repository}}:{{.Tag}}' | while read -r id ref; do
+  for k in "${keep[@]}"; do [[ "$k" == *"$id"* ]] && continue 2; done
+  docker rmi "$ref" >/dev/null && echo "    removed $ref"
+done || echo "    (could not remove every old image; the deploy itself succeeded)"
+echo "Disk: $(df -h / | awk 'NR == 2 {print $4 " free of " $2}')"

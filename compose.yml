@@ -5,8 +5,18 @@ x-movierec-env: &movierec-env
   EMBED_CACHE_DIR: /models
   MOVIES_PATH: /data/clean/tmdb_movies.parquet
 
+# Docker keeps each container's output in a file, with no limit by default. Keep at most 3 files of 10 MB per
+# container (the oldest is deleted first), so logs can't fill the disk. The app's own JSON log, app.jsonl in the
+# logs volume, is the full record and rotates by itself
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   app:
+    logging: *default-logging
     build: .
     # The image scripts/deploy.sh saved in .env (a published version, pinned by digest); without one,
     # the local build. On the instance, deploy with the script, not `up --build`
@@ -29,6 +39,7 @@ services:
     restart: unless-stopped
 
   qdrant:
+    logging: *default-logging
     image: qdrant/qdrant:v1.20.0                # pinned to match qdrant-client 1.20.0 in uv.lock
     volumes:
       - qdrant-storage:/qdrant/storage          # vectors survive restarts, rebuilds and unshelving
@@ -43,6 +54,7 @@ services:
   # Reverse proxy: serves the app over HTTPS at MOVIEREC_DOMAIN and redirects http to https (see Caddyfile).
   # Started only where COMPOSE_PROFILES=proxy, as on the instance; locally, use the app on port 8080
   caddy:
+    logging: *default-logging
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     profiles: [proxy]
     ports:
@@ -63,6 +75,7 @@ services:
   # One-shot job: embeds the movie Parquet into Qdrant, then exits. Not started by `docker compose up`;
   # run it on purpose with `docker compose run --rm ingest` (add --limit 100 for a quick test)
   ingest:
+    logging: *default-logging
     build: .
     image: ${MOVIEREC_IMAGE:-movierec:latest}   # the same image as app, with a different command
     entrypoint: ["movierec-ingest"]
@@ -82,6 +95,7 @@ services:
   # environment variables, so the entrypoint writes METRICS_TOKEN to a file the config points at.
   # No depends_on app: Prometheus starts fine without it and shows the target as down until it is up
   prometheus:
+    logging: *default-logging
     image: prom/prometheus:v3.5.0
     entrypoint:
       - /bin/sh
@@ -108,6 +122,7 @@ services:
 
   # Dashboards. The data source and the dashboard are files in monitoring/grafana, loaded at startup
   grafana:
+    logging: *default-logging
     image: grafana/grafana:12.1.0
     environment:
       GF_SECURITY_ADMIN_USER: admin
