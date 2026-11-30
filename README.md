@@ -3,6 +3,8 @@ Nkemdibe Okweye, Noelle Martell, Erin Brzusek, and Eleanor Byrd
 
 # movierec
 
+![overview](docs/images/ui_homepage.png)
+
 A package for solo or group semantic movie recommendations.
 
 ## Running with Docker
@@ -213,6 +215,12 @@ docker compose exec app cat /logs/app.jsonl | jq -c 'select(.request_id | starts
 The simulated users never tap "We're watching ...", so the click counts stay real.
 
 ## Deploying on Jetstream2
+
+From your laptop's terminal, SSH-in using:
+
+```
+ssh exouser@<PUBLIC_IP_ADDRESS>
+```
 
 On the instance (an `m3.small` is enough):
 

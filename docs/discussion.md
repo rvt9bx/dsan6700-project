@@ -36,13 +36,13 @@
 
 - `loadtest/locustfile.py` behaves like one group using the web page. It loads the page, submits 1 to 6 descriptions, waits out `Retry-After` up to four times if the server is busy, polls the job every second for up to a minute, and reads the results. It then waits 10 to 30 seconds and starts again. Every request id starts with `locust-`, so load-test traffic can be filtered out of the logs, and the simulated users never tap "We're watching", so the usage numbers stay real. Locust was run from a laptop and Grafana watched at the same time: Locust shows what users experienced, and Grafana shows what the server did.
 
-![](locust_ss.png)
+![](images/locust_ss.png)
 
 - *Test 1, 5 users:* Locust ran 5 users for 2.5min (146 requests). All simulated users shared the laptop's address, so the server saw them as one person asking about 15 times a minute against a limit of 10 a minute (burst of 5). As a result, 18 of 51 submissions got a 429 with a `Retry-After` of 1 to 5 seconds. The users waited and tried again, and 29 of 32 recommendations completed. Because of those waits, a full recommendation took a median of 2.9s but up to 12s at the 95th percentile. This confirmed the rate limit holds and that clients can recover by following `Retry-After`. 
 
 - *Test 2, 100 users:* Users were ramped from 1 to 100 over 6.5min (2,476 requests in total, peaking near 30 req/s). A full recommendation, from tapping the button to seeing results, took a median of 2.5s (95th percentile 3.0s). When the ramp reached 100 users, 8 submissions got a 503 because 8 jobs were already running. Each one waited the 5s the server asked for and succeeded on its retry, so the job cap protected the server without failing any user.
 
-![](grafana_ss.png)
+![](images/grafana_ss.png)
 
 - *Lessons learned:* Every request took about 0.8s in Locust, but the server's logs show it answered in 15 to 50ms. Almost all of the wait is network time between the user and the instance, plus the one-second polling, not the app. 
 
