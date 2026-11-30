@@ -1,0 +1,28 @@
+[
+  {
+    "name": "detective mystery",
+    "query_texts": ["a detective investigates the death of a wealthy crime novelist at his family's mansion"],
+    "expect": {"title_in_results": "Knives Out"}
+  },
+  {
+    "name": "toys come to life",
+    "query_texts": ["an animated movie about toys that come to life when nobody is watching"],
+    "expect": {"title_in_results": "Toy Story"}
+  },
+  {
+    "name": "horror",
+    "query_texts": ["a terrifying haunted house horror movie"],
+    "expect": {"top_pick_genre": ["Horror"]}
+  },
+  {
+    "name": "group heist",
+    "query_texts": ["a funny heist movie", "a lighthearted crime caper"],
+    "expect": {"top_pick_genre": ["Comedy", "Crime"]}
+  },
+  {
+    "name": "romance filter",
+    "query_texts": ["a love story set in Paris"],
+    "filters": [{"genres": ["Romance"]}],
+    "expect": {"every_result_genre": ["Romance"]}
+  }
+]
