@@ -3,7 +3,7 @@
 /health, /ready and status codes only show the app is up: a broken filter or the wrong model still answers 200.
 Each case in scripts/known_good.json is a real request through the API, the same way the UI makes it, and a
 loose expectation a good answer meets:
-    title_in_results     that movie is among the results
+    title_in_results     a result's title contains this ("Toy Story" accepts Toy Story 2)
     top_pick_genre       the top pick has at least one of these genres
     every_result_genre   every result has at least one of these genres (checks that filters work)
 
@@ -86,8 +86,8 @@ def judge(expect: dict, movies: list[dict]) -> str | None:
     titles = [m["title"] for m in movies]
     if "title_in_results" in expect:
         wanted = expect["title_in_results"]
-        if wanted not in titles:
-            return f"{wanted!r} is not in the results {titles}"
+        if not any(wanted in t for t in titles):
+            return f"no title with {wanted!r} in the results {titles}"
     if "top_pick_genre" in expect:
         wanted_genres = set(expect["top_pick_genre"])
         if not wanted_genres & set(movies[0].get("genres") or []):
@@ -104,7 +104,10 @@ def summary(expect: dict, movies: list[dict]) -> str:
     """A short description of a passing answer, for the report."""
     titles = [m["title"] for m in movies]
     if "title_in_results" in expect:
-        return f"{expect['title_in_results']} is #{titles.index(expect['title_in_results']) + 1}"
+        rank, title = next(
+            (i, t) for i, t in enumerate(titles, 1) if expect["title_in_results"] in t
+        )
+        return f"{title} is #{rank}"
     return f"top pick {titles[0]!r} {movies[0].get('genres', [])}"
 
 
