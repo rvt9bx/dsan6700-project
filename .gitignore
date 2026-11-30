@@ -152,6 +152,8 @@ dmypy.json
 *.json
 !**/eval_queries.jsonl
 !**/eval/results/*
+# Hand-written test cases, not data: the requests with known good answers that deploy.sh checks
+!scripts/known_good.json
 
 # Model cache
 models/

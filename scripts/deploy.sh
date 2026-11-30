@@ -10,7 +10,9 @@
 #   2. saves the image, pinned to that digest, as MOVIEREC_IMAGE in .env, so Compose and reboots use it
 #   3. restarts the stack with that image (never builds one), and checks /health, then /ready
 #   4. checks the running app container really uses the pulled image
-#   5. appends one line to deploy.log: when, who, which version, the previous and new image, the result
+#   5. asks the app a few questions with known good answers (scripts/check_answers.py), so a version
+#      that answers worse is caught even when every status code says 200
+#   6. appends one line to deploy.log: when, who, which version, the previous and new image, the result
 # If the new version fails after the stack restarts, it logs "failed" and rolls back automatically,
 # by running itself with the previous version from .env, exactly as a person would. It tries that
 # once: if the previous version fails too, it stops, since the problem is then not the new image.
@@ -98,6 +100,9 @@ wait_for /ready "$READY_WAIT" || fail "ready"
 running="$(docker inspect --format '{{.Image}}' "$(docker compose ps -q app)")"
 expected="$(docker image inspect --format '{{.Id}}' "$new")"
 [[ "$running" == "$expected" ]] || fail "app container is not running the pulled image"
+
+echo "==> Checking known good answers (scripts/known_good.json)"
+python3 scripts/check_answers.py --url "$APP_URL" || fail "answers"
 
 if [[ -n "${ROLLBACK_FROM:-}" ]]; then
   log "ok(automatic rollback from $ROLLBACK_FROM)"
