@@ -855,13 +855,10 @@ function renderResults() {
   const movie = movies[state.shown];
   const group = movie.match;
   const members = state.results.members.map((m, i) => ({ ...m, fit: movie.fits[i] }));
-  // The top pick first (when another movie is in front), then the ones after this one.
+  // Every other pick, best ranked first, so the poster pile and the list below always agree:
+  // with #3 in front, #1 and #2 are behind it and listed first
   const ranked = movies.map((m, idx) => ({ ...m, idx }));
-  const others = [
-    ...(state.shown === 0 ? [] : [ranked[0]]),
-    ...ranked.slice(state.shown + 1),
-    ...ranked.slice(1, state.shown),
-  ].slice(0, 4);
+  const others = ranked.filter((m) => m.idx !== state.shown).slice(0, 4);
   const alternates = others.slice(0, 2);
   const all = people();
   const solo = state.mode === 'solo';
@@ -902,11 +899,12 @@ function renderResults() {
   renderWatch(movie);
   $('#another-btn').hidden = movies.length < 2;
 
-  $('#score-ring').innerHTML = ringSvg(group, solo ? 'match' : 'group fit');
-  $('#score-label').textContent = solo ? 'Match' : 'Group fit';
+  // The circle shows where this movie ranks; how well it matches is in the text and the bars
+  $('#score-ring').innerHTML = ringSvg(state.shown + 1, pickName(state.shown + 1));
+  $('#score-label').textContent = pickName(state.shown + 1);
   const lowest = members.filter((m) => !m.noPref).reduce((a, b) => ((b.fit ?? 0) < (a.fit ?? 0) ? b : a));
   $('#fair-line').textContent = solo
-    ? 'How close this movie is to what you asked for.'
+    ? `A ${pct(group)} match for what you asked for.`
     : lowest.fit == null
       ? `This wasn't in ${lowest.name}'s top picks. Tap a name to open their sealed pick.`
       : `Everyone is at ${pct(lowest.fit)} or higher. Tap a name to open their sealed pick.`;
@@ -918,7 +916,7 @@ function renderResults() {
 
   $('#alternates').innerHTML = others.length
     ? `<p class="eyebrow quiet">${isTop ? 'Also close' : 'More picks'} <span class="hint">· tap one to see it</span></p><div class="also">${others.map((a) => `
-        <button class="alt" data-show="${a.idx}">${posterHtml(a, 'mini')}<span>${escapeHtml(a.title)}<small>${a.idx === 0 ? `${solo ? 'Your' : "Tonight's"} pick · ` : ''}${pct(a.match)} ${solo ? 'match' : 'group fit'}</small></span></button>`).join('')}</div>`
+        <button class="alt" data-show="${a.idx}">${posterHtml(a, 'mini')}<span>${escapeHtml(a.title)}<small>#${a.idx + 1}${a.idx === 0 ? ` · ${solo ? 'Your' : "Tonight's"} pick` : ''}</small></span></button>`).join('')}</div>`
     : '';
 }
 
@@ -991,17 +989,26 @@ function posterHtml(movie, cls = '', attrs = '') {
 }
 
 /**
- * Draws the circular score (like a progress ring) for the group fit.
- * @param {number} f the score from 0 to 1
- * @param {string} label read out by screen readers, e.g. 'group fit'
+ * Draws the circle with the movie's rank in it, e.g. "#2". The ring is always full: a rank isn't a
+ * share of anything, so a part-filled ring would suggest a meaning it doesn't have.
+ * @param {number} rank the movie's place in the results, 1 for the top pick
+ * @param {string} label read out by screen readers, e.g. 'Second pick'
  * @returns {string} SVG markup
  */
-function ringSvg(f, label) {
-  const c = 194.8; // circumference of the ring (2 × π × radius 31)
-  return `<svg viewBox="0 0 74 74" role="img" aria-label="${pct(f)} ${label}">
-    <circle cx="37" cy="37" r="31" class="ring-track"/>
-    <circle cx="37" cy="37" r="31" class="ring-fill" stroke-dasharray="${(f * c).toFixed(1)} ${c}" transform="rotate(-90 37 37)"/>
-    <text x="37" y="43" text-anchor="middle">${pct(f)}</text></svg>`;
+function ringSvg(rank, label) {
+  return `<svg viewBox="0 0 74 74" role="img" aria-label="${label}">
+    <circle cx="37" cy="37" r="31" class="ring-fill"/>
+    <text x="37" y="43" text-anchor="middle">#${rank}</text></svg>`;
+}
+
+/**
+ * Names a place in the results for the label next to the circle.
+ * @param {number} rank 1 for the top pick
+ * @returns {string} e.g. 'Top pick', 'Second pick', or 'Pick 7' past the fifth
+ */
+function pickName(rank) {
+  const names = ['Top pick', 'Second pick', 'Third pick', 'Fourth pick', 'Fifth pick'];
+  return names[rank - 1] || `Pick ${rank}`;
 }
 
 // ---------- 7. EVENT WIRING ----------
