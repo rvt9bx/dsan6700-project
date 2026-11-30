@@ -25,6 +25,13 @@ const BUSY_TRIES = 4;          // when the server is busy, wait and try this man
 // true = show the map; false = show idea suggestions and a plain poster instead.
 const SHOW_MOOD_MAP = false;
 
+// Raw cosine similarity is not a percentage (issue #52): with our model a random movie already scores about
+// 0.50 and strong matches about 0.74. The match % shown is where a score falls between these two, measured
+// by scripts/measure_score_range.py over 446 eval queries and all 30,854 movies (BAAI/bge-small-en-v1.5).
+// Measure them again after changing EMBED_MODEL.
+const MATCH_FLOOR = 0.500;   // the typical score of a random movie: shown as 0%
+const MATCH_CEILING = 0.742; // what strong matches reach (90th percentile of each query's best): shown as 100%
+
 // One color per person, in order (person 1 = first color, and so on).
 const COLORS = ['#E2553A', '#2C7DA0', '#C48A0E', '#8E4D9E', '#2F8F6B', '#C2457A'];
 // Example text shown in the empty text box, a different one for each turn.
@@ -728,6 +735,7 @@ async function waitForJob(id) {
  * individual_scores is matched to people by participant_index (0 = first text
  * sent, so people with no preference are skipped when counting).
  * Anyone with no score for a movie, or no preference, gets null.
+ * Scores become matches from 0 to 1 here (see matchFraction), so the screen never shows raw cosine.
  * @param {object} res the /results reply
  * @param {object[]} members the people, from people()
  * @returns {object} {movies, members} for the results screen
@@ -737,7 +745,9 @@ function toResults(res, members) {
   const writers = members.filter((p) => !p.noPref);
   return {
     movies: [res.top_pick, ...(res.alternates || [])].map((m) => ({
-      ...m, fits: members.map((p) => (p.noPref ? null : scoreFor(m, writers.indexOf(p)))),
+      ...m,
+      match: matchFraction(m.group_score),
+      fits: members.map((p) => (p.noPref ? null : matchFraction(scoreFor(m, writers.indexOf(p))))),
     })),
     // x, y still come from the front end until the API sends them
     members: members.map((p) => ({ name: p.name, noPref: p.noPref, ...placeFromText(p.text) })),
@@ -810,7 +820,8 @@ async function mockApi(method, path, body) {
   const ranked = MOCK_MOVIES.map((m, i) => {
     const individual_scores = job.queries.map((q, p) => ({
       participant_index: p,
-      score: Math.max(0.5, 0.95 - ((i + q.length) % 5) * 0.06),
+      // 0.74 down to 0.58: the cosine range real top results fall in (scripts/measure_score_range.py)
+      score: 0.74 - ((i + q.length) % 5) * 0.04,
     }));
     return { ...m, group_score: avg(individual_scores.map((s) => s.score)), individual_scores };
   }).sort((a, b) => b.group_score - a.group_score).slice(0, job.topK);
@@ -842,7 +853,7 @@ function setLoadStep(k) {
 function renderResults() {
   const { movies } = state.results;
   const movie = movies[state.shown];
-  const group = movie.group_score;
+  const group = movie.match;
   const members = state.results.members.map((m, i) => ({ ...m, fit: movie.fits[i] }));
   // The top pick first (when another movie is in front), then the ones after this one.
   const ranked = movies.map((m, idx) => ({ ...m, idx }));
@@ -895,16 +906,19 @@ function renderResults() {
   $('#score-label').textContent = solo ? 'Match' : 'Group fit';
   const lowest = members.filter((m) => !m.noPref).reduce((a, b) => ((b.fit ?? 0) < (a.fit ?? 0) ? b : a));
   $('#fair-line').textContent = solo
-    ? 'Tap your bar to see what you wrote.'
+    ? 'How close this movie is to what you asked for.'
     : lowest.fit == null
       ? `This wasn't in ${lowest.name}'s top picks. Tap a name to open their sealed pick.`
       : `Everyone is at ${pct(lowest.fit)} or higher. Tap a name to open their sealed pick.`;
 
+  // Solo: the one bar would repeat the circle, so only the circle shows
+  $('#fit-bars').hidden = solo;
+  $('#fit-divider').hidden = solo;
   renderFitBars(members, all, true);
 
   $('#alternates').innerHTML = others.length
     ? `<p class="eyebrow quiet">${isTop ? 'Also close' : 'More picks'} <span class="hint">· tap one to see it</span></p><div class="also">${others.map((a) => `
-        <button class="alt" data-show="${a.idx}">${posterHtml(a, 'mini')}<span>${escapeHtml(a.title)}<small>${a.idx === 0 ? `${solo ? 'Your' : "Tonight's"} pick · ` : ''}${pct(a.group_score)} ${solo ? 'match' : 'group fit'}</small></span></button>`).join('')}</div>`
+        <button class="alt" data-show="${a.idx}">${posterHtml(a, 'mini')}<span>${escapeHtml(a.title)}<small>${a.idx === 0 ? `${solo ? 'Your' : "Tonight's"} pick · ` : ''}${pct(a.match)} ${solo ? 'match' : 'group fit'}</small></span></button>`).join('')}</div>`
     : '';
 }
 
@@ -1120,6 +1134,16 @@ function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 function avg(xs) { return xs.reduce((a, b) => a + b, 0) / xs.length; }
 /** Turns 0.92 into "92%". */
 function pct(f) { return `${Math.round(f * 100)}%`; }
+/**
+ * Turns a cosine similarity into a match from 0 to 1: 0 is no closer than a random movie (MATCH_FLOOR),
+ * 1 is as close as strong matches get (MATCH_CEILING). Scores outside that range are kept at 0 or 1.
+ * @param {number|null} score the cosine similarity from the API, or null for no score
+ * @returns {number|null} the match from 0 to 1, or null
+ */
+function matchFraction(score) {
+  if (score == null) return null;
+  return Math.min(1, Math.max(0, (score - MATCH_FLOOR) / (MATCH_CEILING - MATCH_FLOOR)));
+}
 /** Turns 130 into "2 hr 10 min". */
 function formatRuntime(min) { return `${Math.floor(min / 60)} hr ${min % 60} min`; }
 /** Turns any text into a stable number (the same text always gives the same number). */
