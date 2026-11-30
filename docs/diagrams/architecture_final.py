@@ -221,7 +221,7 @@ def legend(s: Svg, y: int, items):
 
 
 def technical() -> Svg:
-    s = Svg(1520, 1340)
+    s = Svg(1520, 1390)
     s.text(
         35,
         50,
@@ -248,7 +248,15 @@ def technical() -> Svg:
         "#2B2B2B",
         700,
     )
-    s.text(1475, 136, "firewall: only ports 80 and 443 open", 13, "#5C5A55", 600, "end")
+    s.text(
+        1475,
+        136,
+        "firewall: 80 and 443 for users; 22 for SSH",
+        13,
+        "#5C5A55",
+        600,
+        "end",
+    )
 
     # Outside the instance
     s.box(
@@ -330,9 +338,9 @@ def technical() -> Svg:
         "Request guards (before any work)",
         [
             "per client IP: 5 at once, then 10 a minute → 429",
-            "8 jobs already running → 503",
-            "both answer with Retry-After · body over 32 KB → 413",
-            "body not JSON → 415",
+            "8 jobs already running → 503 · both send Retry-After",
+            "body over 32 KB → 413 · body not JSON → 415",
+            "no Content-Length → 411 · bad Content-Length → 400",
         ],
         kind="white",
         align="left",
@@ -418,7 +426,7 @@ def technical() -> Svg:
         label="search",
         label_at=(1012, 574),
     )
-    s.pill(1040, 556, "Qdrant client: 30 s per call")
+    s.pill(1040, 556, "Qdrant client: 30 s per call, 3 retries")
     s.box(
         1270,
         150,
@@ -568,21 +576,30 @@ def technical() -> Svg:
     ]
     for i, (t, ls) in enumerate(boxes):
         s.box(
-            30 + i * 230, y, 200, 65, t, ls, kind="build", title_size=14.5, line_size=12
+            30 + i * 230,
+            y,
+            200,
+            85,
+            t,
+            ls,
+            kind="build",
+            title_size=14.5,
+            line_size=12,
+            limits=["TMDB 10 s · IMDb 10 s / 60 s"] if i == 0 else [],
         )
         if i:
-            s.arrow([(i * 230, y + 32), (30 + i * 230, y + 32)], color="#5446B8")
+            s.arrow([(i * 230, y + 42), (30 + i * 230, y + 42)], color="#5446B8")
     s.arrow(
-        [(1050, y + 65), (1050, 1245), (14, 1245), (14, 952), (30, 952)],
+        [(1050, y + 85), (1050, 1265), (14, 1265), (14, 952), (30, 952)],
         color="#5446B8",
         dashed=True,
         label="findings become new issues",
-        label_at=(530, 1240),
+        label_at=(530, 1260),
     )
 
     # Time limits table
     tx, ty = 1170, 895
-    s.rect(tx, ty, 322, 360, "#FFFFFF", LIMIT["stroke"], r=12, width=1.4)
+    s.rect(tx, ty, 322, 408, "#FFFFFF", LIMIT["stroke"], r=12, width=1.4)
     s.text(
         tx + 16,
         ty + 28,
@@ -598,7 +615,9 @@ def technical() -> Svg:
         ("app", "5 at once, then 10 a minute per IP"),
         ("app", "8 jobs at once; the 9th waits 5 s"),
         ("app", "finished results kept 1 hour"),
-        ("app → Qdrant", "30 s per call (ingest too)"),
+        ("app → Qdrant", "30 s per call, 3 retries with jitter"),
+        ("→ TMDB", "10 s per call, retries, backoff + jitter"),
+        ("→ IMDb", "10 s to connect, 60 s per read"),
         ("app health", "every 30 s, 5 s limit, 2 min to start"),
         ("qdrant health", "every 10 s, 5 s limit"),
         ("prometheus", "reads /metrics every 15 s; 30 days"),
@@ -613,7 +632,7 @@ def technical() -> Svg:
 
     legend(
         s,
-        1290,
+        1340,
         [
             ("use", "Container"),
             ("volume", "Volume"),
@@ -747,7 +766,7 @@ def solution() -> Svg:
         ("Ingest", ["embed with bge-small,", "store in Qdrant"]),
         ("Eval set", ["from the MovieLens", "tag genome"]),
         ("Baseline", ["BM25"]),
-        ("Measure", ["Precision@K, Recall@K,", "nDCG"]),
+        ("Measure", ["Precision@K, Recall@K,", "nDCG, MRR"]),
         ("Vector search", ["model in use"]),
     ]
     for i, (t, ls) in enumerate(bl):
