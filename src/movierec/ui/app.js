@@ -633,8 +633,8 @@ async function sharePick() {
 // and sends back the group's top pick plus a few runners-up. People with
 // "No preference" are left out of the job.
 
-// Movies to ask for: the top pick plus runners-up to browse with "Show another pick".
-const TOP_K = 8;
+// Movies to ask for: the top pick plus the 4 runners-up shown as cards under it.
+const TOP_K = 5;
 
 /**
  * Sends everyone's picks to the API and shows the results. Steps:
@@ -897,7 +897,6 @@ function renderResults() {
   $('#movie-overview').textContent = movie.overview || '';
   $('#movie-overview').hidden = !movie.overview;
   renderWatch(movie);
-  $('#another-btn').hidden = movies.length < 2;
 
   // The circle shows where this movie ranks; how well it matches is in the text and the bars
   $('#score-ring').innerHTML = ringSvg(state.shown + 1, pickName(state.shown + 1));
@@ -1090,7 +1089,6 @@ document.addEventListener('click', (e) => {
       $('#pick-text').value = state.texts[state.current] = state.oldTexts[state.current];
       $('#old-pick').hidden = true; renderCount(); $('#pick-text').focus(); break;
     case 'keep-old': $('#pick-text').value = state.oldTexts[state.current]; seal(); break;
-    case 'another': showMovie((state.shown + 1) % state.results.movies.length); break;
     case 'watch': logWatch(); break;
     case 'restart':
       if ((state.texts.some(Boolean) || state.sealed.some(Boolean)) && !window.confirm("Start a new movie night? Everyone's picks will be cleared.")) break;
