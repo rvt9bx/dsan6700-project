@@ -561,7 +561,11 @@ def cr_env(tmp_path, monkeypatch):
     monkeypatch.setattr(cr, "Retriever", retriever_cls)
     monkeypatch.setattr(cr, "BM25Retriever", bm25_cls)
     monkeypatch.setattr(
-        cr, "settings", SimpleNamespace(eval_path=eval_file, project_root=tmp_path)
+        cr,
+        "settings",
+        SimpleNamespace(
+            eval_path=eval_file, project_root=tmp_path, embed_model="test-model"
+        ),
     )
     return SimpleNamespace(
         eval_file=eval_file, vec=vec, bm25=bm25, bm25_cls=bm25_cls, root=tmp_path
