@@ -1,11 +1,74 @@
-### Authors: 
-Nkemdibe Okweye, Noelle Martell, Erin Brzusek, and Eleanor Byrd
+# movierec: Eenie Meenie Movies
 
-# movierec
+**Authors:** Ellie Byrd, Erin Brzusek, Nkemdibe Okweye, and Noelle Martell
 
 ![overview](docs/images/ui_homepage.png)
 
-A package for solo or group semantic movie recommendations.
+**Pick a movie everyone's into.** Each person in a group writes what they're in the mood for, in their own words and
+in secret ("a cozy mystery with a twist", "something funny, nothing too long"), and the app finds the one movie that
+fits everyone best, with a few runners-up. It works for one person too.
+
+Try it at <https://team01-app.cis240466.projects.jetstream-cloud.org>.
+
+## Using it
+
+1. Choose **Start a group night** (2 to 6 people) or **Just me**, and enter the names.
+2. Each person writes their mood on the same device, then passes it on. Picks stay hidden until everyone is done.
+   Anyone can add genre and year filters, or choose "No preference".
+3. **Reveal**: the top pick, with its poster, year, genres and overview, and how well it matches each person. Tap a
+   runner-up card or poster to see it instead.
+4. Tap **We're watching ...** to see where to stream it, or **Copy to share** to send the pick to the group.
+
+The same recommendations are available through the [API](#api), with a copy-pasteable `curl` command for every
+endpoint.
+
+## How it works
+
+- **The movies.** About 30,000 movies from IMDb's public lists, with each one's overview, genres, year and poster from
+  the TMDB API, saved as one Parquet file (see [Data and rebuild times](#data-and-rebuild-times)).
+- **Search by meaning.** Each movie's title, genres and overview are turned into a vector (384 numbers that represent
+  its meaning) by an embedding model, `BAAI/bge-small-en-v1.5`, and stored in the Qdrant vector database. A person's
+  description goes through the same model, and Qdrant finds the movies whose vectors are closest to it (cosine
+  similarity). So "a cozy mystery with a twist" can find *Knives Out* without sharing any words with its overview.
+- **Groups.** Each person's description finds its own candidates. Every candidate is then scored against every
+  person, and the scores are combined with the **Nash** rule (the geometric mean), which favors a movie everyone likes
+  over one that only some love. Genre and year filters narrow each person's search.
+- **The service.** A FastAPI app serves the web page and the API. A recommendation runs as a background job that the
+  page polls, so a slow search never blocks other requests. It runs in Docker on our Jetstream2 instance, behind Caddy
+  for HTTPS.
+- **Measured.** Retrieval quality is compared against a BM25 keyword baseline on MovieLens tag queries
+  ([docs/evaluation.md](docs/evaluation.md)); live health is on Prometheus and Grafana ([Monitoring](#monitoring)); load
+  with Locust ([Load testing](#load-testing)).
+
+## Repository layout
+
+| Path | What's there |
+|---|---|
+| `src/movierec/api/` | The FastAPI app: endpoints, request and response models, rate and size limits, logging middleware, `/metrics` |
+| `src/movierec/retrieval/` | Embedding, the Qdrant client, ingest, and the group recommendation logic (`search.py`) |
+| `src/movierec/datacollection/` | `movierec-collect`: downloads IMDb's lists and adds TMDB's details, producing the Parquet |
+| `src/movierec/evaluation/` | Builds the MovieLens evaluation set and compares vector search with the BM25 baseline |
+| `src/movierec/ui/` | The web page (HTML, CSS, JavaScript), served by the app |
+| `src/movierec/config.py` | Every setting, read from the environment and checked at startup |
+| `tests/` | pytest suite; runs without Qdrant or the real model |
+| `scripts/` | `deploy.sh` (deploy and roll back), `backup.sh`, `restore.sh`, and the known good answers check |
+| `monitoring/`, `loadtest/` | Prometheus and Grafana configuration; the Locust load test |
+| `docs/` | Architecture, runbook, postmortem, and the rest (see [Documentation](#documentation)) |
+| `Dockerfile`, `compose.yml`, `Caddyfile` | The image, the six containers, and the HTTPS proxy |
+| `.github/workflows/ci.yml` | CI: lint, type check, tests, secret scan, then build, smoke-test and publish the image |
+
+## Documentation
+
+- Architecture: [solution](docs/solution_architecture_final.png) and
+  [technical](docs/technical_architecture_final.png) diagrams, explained in
+  [docs/ARCHITECTURE_FINAL.md](docs/ARCHITECTURE_FINAL.md)
+- [docs/RUNBOOK.md](docs/RUNBOOK.md): fresh install, deploy, rollback, backup, restore and reboot, with the exact
+  commands and what they print
+- [docs/BACKUP.md](docs/BACKUP.md): backups of the movie collection, and every restore test
+- [docs/postmortem.pdf](docs/postmortem.pdf): a postmortem of something that broke
+- [docs/evaluation.md](docs/evaluation.md) and [docs/datacollection.md](docs/datacollection.md): how the search was
+  measured and how the data was built
+- [CHANGELOG.md](CHANGELOG.md): what changed for users in each release
 
 ## Running with Docker
 
@@ -32,11 +95,38 @@ and run
 docker compose run --rm ingest
 ```
 
-The vectors are kept in the `qdrant-storage` volume, so this does not need rerunning after restarts or rebuilds. The
-Parquet is not in git; see `src/movierec/datacollection/README.md` for how it was built.
+The vectors are kept in the `qdrant-storage` volume, so this does not need rerunning after restarts or rebuilds.
 
 Configuration is read from the environment. Copy `.env.example` to `.env` to override defaults; `compose.yml` sets
-`QDRANT_URL`, `EMBED_CACHE_DIR` and `MOVIES_PATH` for the containers.
+`QDRANT_URL`, `EMBED_CACHE_DIR` and `MOVIES_PATH` for the containers. `.env.example` is the development profile and
+`.env.deploy.example` the deployment profile; both list every setting, with no real secrets.
+
+### Data and rebuild times
+
+The movie data is not in git. It is rebuilt from its public sources, or restored from a backup:
+
+| Step | Command | Needs | Time |
+|---|---|---|---|
+| Download and clean IMDb's lists | `uv run movierec-collect` (first part) | internet | TODO: confirm |
+| Add each movie's details from TMDB | `uv run movierec-collect` (second part) | `TMDB_API_KEY` | several hours (TMDB's rate limit); TODO: confirm |
+| Embed the movies into Qdrant | `docker compose run --rm ingest` | the Parquet | 15 minutes or more |
+| **Or** restore the vectors from a backup | `scripts/restore.sh <snapshot>` | a snapshot | seconds |
+
+`movierec-collect` writes `data/clean/tmdb_movies.parquet`; [docs/datacollection.md](docs/datacollection.md) explains
+each step, and `--limit 100` builds a small sample to try it. Because a rebuild takes hours, the vectors are kept in a
+volume on the instance and backed up off it ([docs/BACKUP.md](docs/BACKUP.md)).
+
+### Changing the model
+
+The embedding model is one setting, `EMBED_MODEL` in `.env` (any model fastembed supports). Each model gets its own
+Qdrant collection, so after changing it, run ingest once to fill that collection, then restart the app:
+
+```bash
+docker compose run --rm ingest
+docker compose up -d
+```
+
+No code changes: the app and ingest both read the model from the setting.
 
 ## API
 
@@ -226,7 +316,7 @@ On the instance (an `m3.small` is enough):
 
 ```bash
 git clone https://github.com/rvt9bx/dsan6700-project.git && cd dsan6700-project
-cp .env.deploy.example .env          # then fill in TMDB_API_KEY, METRICS_TOKEN and GRAFANA_ADMIN_PASSWORD
+cp .env.deploy.example .env          # then fill in METRICS_TOKEN and GRAFANA_ADMIN_PASSWORD (TMDB_API_KEY only to rebuild the data)
 ./scripts/deploy.sh v0.2.0           # a published version; see docs/RUNBOOK.md
 ```
 
