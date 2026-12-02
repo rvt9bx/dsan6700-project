@@ -564,3 +564,28 @@ body:not(.is-intro) .topbar, body:not(.is-intro) #app { zoom: var(--zoom, 1); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* ---------- How it works + FAQ page ---------- */
+.how { padding-bottom: 3rem; }
+.how h2 { margin-top: 14px; font-size: 24px; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; }
+.how h3 { font-size: 18px; line-height: 1.2; font-weight: 800; }
+.how p, .how li { line-height: 1.6; }
+.how ul { margin: 0; padding-left: 1.25rem; }
+.how li { margin: 6px 0; }
+.how a { color: var(--ink); text-underline-offset: 3px; overflow-wrap: anywhere; }
+.how .faq { border-top: 1px solid var(--line); }
+.how .faq details { border-bottom: 1px solid var(--line); }
+.how .faq summary { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 16px 0; font-weight: 700; cursor: pointer; list-style: none; }
+.how .faq summary::-webkit-details-marker { display: none; }
+.how .faq summary::after { content: "+"; flex: none; font-size: 22px; font-weight: 500; line-height: 1; color: var(--ink-2); }
+.how .faq details[open] summary::after { content: "\2212"; }
+.how .faq .answer { display: grid; gap: 10px; padding: 0 0 18px; color: var(--ink-2); }
+.how .faq .answer p, .how .faq .answer li { color: var(--ink-2); }
+.how .credits { display: grid; gap: 6px; margin-top: 18px; color: var(--ink-2); font-size: 14px; }
+.how .credits h3 { color: var(--ink); }
+.how .how-foot { margin-top: 10px; }
+
+/* Wider than the 600px .narrow screens so the page reads well on a computer */
+@media (min-width: 900px) {
+  .screen.narrow.how { max-width: 48rem; }
+}

@@ -236,6 +236,94 @@
     </div>
   </section>
 
+  <!-- 8. HOW IT WORKS + FAQ (opened by the "How it works" button on the intro) -->
+  <section id="screen-how" class="screen narrow how" hidden aria-labelledby="how-title">
+    <button class="back" data-action="go-intro">&larr; Back</button>
+    <h1 id="how-title">How it works</h1>
+    <p class="sub lead">Eenie Meenie Movies is a semantic movie discovery tool for single users and groups. Tell us what you&rsquo;re in the mood for, in your own words, and we&rsquo;ll find movies that fit. You don&rsquo;t need to know a title, an actor, or the right genre. Describing the feeling, the plot, or the vibe is enough.</p>
+
+    <h2>Finding movies that match your description</h2>
+    <p>Every movie in our catalog has been read and &ldquo;translated&rdquo; into a numerical fingerprint of its meaning, based on its title, plot summary, genres, year, and popularity. When you type a description, we translate it the same way and look for movies whose fingerprints are closest to yours. That means a search for &ldquo;a cozy mystery in a small town&rdquo; can find movies that never use those exact words.</p>
+
+    <h2>Planning for a group</h2>
+    <p>Watching with other people? Each person describes what they want, and can set their own genre and year filters. Your filters only apply to your own picks, so one person&rsquo;s &ldquo;no comedies&rdquo; never limits what someone else can ask for.</p>
+    <p>We then gather every movie that any of you matched well and score each one against everyone&rsquo;s description. Those individual scores are combined into one group score, by default in a way that rewards movies everyone will enjoy and penalizes movies that one person would really dislike. The movie with the best group score is the top pick.</p>
+
+    <h2>Understanding your match percentage</h2>
+    <p>Each recommendation shows a match percentage. It tells you how closely a movie fits your description compared with the rest of the catalog.</p>
+    <ul>
+      <li><strong>0%</strong> means the movie is no better a fit than a random movie would be for your description.</li>
+      <li><strong>100%</strong> means it&rsquo;s about as strong a match as this catalog can offer. In other words, you can&rsquo;t do much better.</li>
+      <li>Anything in between is a sliding scale. The higher the number, the closer the fit.</li>
+    </ul>
+    <p><strong>How the number is worked out.</strong> Behind the scenes, each movie gets a raw similarity score (cosine similarity) that measures how closely its meaning lines up with your description. Raw scores aren&rsquo;t very intuitive: even a completely unrelated movie scores above zero. So we stretch the scale to make it readable. We set a floor, the score a random movie typically gets, to 0%, and a ceiling, the score a very strong match typically gets, to 100%. Scores in between are scaled proportionally, and anything beyond either end is capped at 0% or 100%.</p>
+    <p>Some important notes:</p>
+    <ul>
+      <li>The percentage is a guide to how well a movie fits <em>your description</em>, not a prediction of how much you&rsquo;ll enjoy it or a review score.</li>
+      <li>Vague descriptions tend to produce lower percentages across the board. More detail usually means a sharper match.</li>
+      <li>In a group, each person&rsquo;s fit bar shows how well the movie matches <em>their</em> description, while the movie&rsquo;s overall percentage reflects the combined group score.</li>
+    </ul>
+
+    <h2>Frequently asked questions</h2>
+    <div class="faq">
+      <details>
+        <summary>Why does a movie I mention show up in my results?</summary>
+        <div class="answer"><p>If your description names or closely paraphrases a specific film, that film is often the closest match to your words, so it can appear at or near the top. To discover new titles, describe what you like about it (the tone, themes, or setting) rather than naming it.</p></div>
+      </details>
+      <details>
+        <summary>Can I enter queries in other languages?</summary>
+        <div class="answer"><p>No. Currently, the embedding model behind the semantic search engine only accepts English text. Descriptions in other languages won&rsquo;t produce reliable results.</p></div>
+      </details>
+      <details>
+        <summary>What about movie ratings?</summary>
+        <div class="answer"><p>Currently, the only filters included are for genre and year. Additional information for recommended movies is available by clicking the &ldquo;We&rsquo;re watching this&rdquo; button and then &ldquo;See where to stream it&rdquo;. This opens the TMDB website with information about where to watch it in different countries, cast, and movie age ratings under the “Release Dates” tab.</p></div>
+      </details>
+      <details>
+        <summary>Can I say what I don&rsquo;t want, like &ldquo;a thriller with no gore&rdquo; or &ldquo;not a comedy&rdquo;?</summary>
+        <div class="answer"><p>Not reliably. The search focuses on the ideas in your description, and mentioning something, even to rule it out, can pull in movies that are about it. Instead, describe what you <em>do</em> want (&ldquo;a suspenseful, psychological thriller&rdquo;), and use the filter to include genres or release years you want.</p></div>
+      </details>
+      <details>
+        <summary>How is a group recommendation different from a solo one?</summary>
+        <div class="answer"><p>For a solo search, results are ranked purely by how well they match your description. For a group, every candidate movie is scored against each person&rsquo;s description, and those scores are blended so the top picks work for everyone, not just the loudest voice.</p></div>
+      </details>
+      <details>
+        <summary>Do my filters affect other people&rsquo;s results in a group?</summary>
+        <div class="answer"><p>No. Each person&rsquo;s genre and year filters only apply to their own search. Everyone&rsquo;s choices still count toward the final group score.</p></div>
+      </details>
+      <details>
+        <summary>Why isn&rsquo;t a 100% match perfect?</summary>
+        <div class="answer"><p>The percentage compares movies against each other for your description. A 100% means a movie is among the strongest matches we can find, not that it&rsquo;s guaranteed to be your perfect movie. Taste is personal, and a short description can only capture so much.</p></div>
+      </details>
+      <details>
+        <summary>Where does the movie information come from?</summary>
+        <div class="answer"><p>All of the movie information comes from two public sources: the TMDB (The Movie Database) API and IMDb&rsquo;s open datasets. IMDb&rsquo;s open data gave the basic title information and user ratings information that allowed us to build the static movie list. TMDB provides the core details we show and search on: titles, plot summaries, genres, release years, runtimes, and poster images.</p></div>
+      </details>
+      <details>
+        <summary>What user information do you store?</summary>
+        <div class="answer">
+          <p>We keep as little about you as we can. We don&rsquo;t build a profile of you, and we don&rsquo;t keep what you type.</p>
+          <ul>
+            <li><strong>No accounts or profiles.</strong> Recommendations are created on request as temporary jobs, not saved to a profile of you.</li>
+            <li><strong>Your descriptions aren&rsquo;t logged.</strong> What you type to describe a movie is kept out of our logs by design.</li>
+            <li><strong>Your history stays on your device.</strong> Any history you see is saved in your own browser and is never sent to us.</li>
+            <li><strong>Usage statistics are anonymous totals.</strong> We count things like which part of the site was used and whether a request succeeded, never who made it or what it asked for.</li>
+            <li><strong>Watch clicks are the one signal we record.</strong> When a group clicks Watch on a movie, we log once that the group chose it, in order to measure recommendation success.</li>
+          </ul>
+        </div>
+      </details>
+    </div>
+
+    <div class="credits">
+      <h3>Credits and attribution</h3>
+      <p>This product uses the TMDB API but is not endorsed or certified by TMDB. (<a href="https://developer.themoviedb.org/docs/getting-started" target="_blank" rel="noopener">https://developer.themoviedb.org/docs/getting-started</a>)</p>
+      <p>Information courtesy of IMDb (<a href="https://www.imdb.com" target="_blank" rel="noopener">https://www.imdb.com</a>). Used with permission. (<a href="https://data.imdb.com/non-commercial-datasets/" target="_blank" rel="noopener">https://data.imdb.com/non-commercial-datasets/</a>)</p>
+    </div>
+
+    <div class="how-foot">
+      <button class="btn ghost" data-action="go-intro">&larr; Back</button>
+    </div>
+  </section>
+
 </main>
 
 <!-- Intro only: tapping a mood starts "Just me" with it already written -->

@@ -110,7 +110,10 @@ def write_results(
     output_dir.mkdir(parents=True, exist_ok=True)
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    output_file = output_dir / f"eval_results_{timestamp}.json"
+    output_file = (
+        output_dir
+        / f"eval_results_{settings.embed_model.rpartition('/')[-1]}_{timestamp}.json"
+    )
 
     # Build serializable output
     serializable_groups: dict[str, dict[str, object]] = {}

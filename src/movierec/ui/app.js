@@ -151,7 +151,7 @@ function show(screen) {
 
 /**
  * Fills the right side of the top bar. On the intro it shows a "How it works"
- * link and a short note;
+ * link and a short note; on the How it works page it shows just the note;
  * everywhere else it shows Setup / Picks / Results with the current step
  * highlighted (on phones only the current step shows).
  * @param {string} screen the screen being shown
@@ -159,6 +159,10 @@ function show(screen) {
 function renderNav(screen) {
   if (screen === 'intro') {
     $('#nav').innerHTML = '<button class="link" data-action="how">How it works</button><span class="pill">No sign-up</span>';
+    return;
+  }
+  if (screen === 'how') {
+    $('#nav').innerHTML = '<span class="pill">No sign-up</span>';
     return;
   }
   const step = screen === 'start' ? 0 : (screen === 'loading' || screen === 'results') ? 2 : 1;
@@ -1061,10 +1065,7 @@ document.addEventListener('click', (e) => {
   const action = e.target.closest('[data-action]')?.dataset.action;
   switch (action) {
     case 'go-intro': show('intro'); break;
-    case 'how':
-      $('#howto').scrollIntoView({ behavior: 'smooth', block: 'center' });
-      $('#howto').classList.remove('flash'); void $('#howto').offsetWidth; $('#howto').classList.add('flash');
-      break;
+    case 'how': show('how'); break; // the How it works + FAQ page; its Back buttons use 'go-intro'
     case 'start-group': state.mode = 'group'; state.texts = []; state.oldTexts = []; state.sealed = []; state.noPref = []; state.filters = []; renderSetup(); show('start'); break;
     case 'start-solo': state.mode = 'solo'; state.texts = []; state.oldTexts = []; state.sealed = []; state.noPref = []; state.filters = []; state.current = 0; startTurn(); break;
     case 'last-night': useLastNight(); break;
