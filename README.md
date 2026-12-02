@@ -227,7 +227,7 @@ On the instance (an `m3.small` is enough):
 ```bash
 git clone https://github.com/rvt9bx/dsan6700-project.git && cd dsan6700-project
 cp .env.deploy.example .env          # then fill in TMDB_API_KEY, METRICS_TOKEN and GRAFANA_ADMIN_PASSWORD
-docker compose up -d --build
+./scripts/deploy.sh v0.2.0           # a published version; see docs/RUNBOOK.md
 ```
 
 `.env.deploy.example` sets `COMPOSE_PROFILES=proxy`, so Caddy starts too and serves the app over HTTPS at
@@ -246,11 +246,14 @@ docker logs -f ingest-run
 ```
 
 Ingest takes 15 minutes or more; it is done when the log says `Finished ingestion`. To update after changes are merged
-to `main`:
+to `main`, deploy the new version with the script, never `--build` on the instance:
 
 ```bash
-git pull && docker compose up -d --build
+git pull && ./scripts/deploy.sh sha-<full commit>    # or a release, e.g. v0.2.0
 ```
+
+[docs/RUNBOOK.md](docs/RUNBOOK.md) has every routine task (fresh install, deploy, rollback, backup, restore, reboot)
+with the exact commands and what they print.
 
 From outside, only ports 80 and 443 answer: the app's 8080 listens on the instance itself only (`APP_BIND=127.0.0.1`),
 as do Prometheus's 9090 and Grafana's 3000, and Qdrant is not published at all. To check, on the instance:
