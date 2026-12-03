@@ -135,6 +135,7 @@ class BM25Retriever:
         return top[row[top] > 0]  # drop movies with no lexical overlap
 
     def _hit(self, index: int, score: float) -> Hit:
+        """Build the Hit for the movie at `index`, with its BM25 score."""
         return Hit(
             tmdb_id=self.ids[index], score=float(score), payload=self.payloads[index]
         )

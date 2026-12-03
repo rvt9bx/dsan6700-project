@@ -1,4 +1,5 @@
-# import packages
+"""Filter and merge the IMDb title and ratings tables into a list of movies."""
+
 import pandas as pd
 
 from movierec.config import settings
