@@ -66,6 +66,9 @@ endpoint.
   commands and what they print
 - [docs/BACKUP.md](docs/BACKUP.md): backups of the movie collection, and every restore test
 - [docs/postmortem.pdf](docs/postmortem.pdf): a postmortem of something that broke
+- [docs/discussion.pdf](docs/discussion.pdf): our discussion of the design, its limits, and our service level objective
+- [docs/presentation_slides.pdf](docs/presentation_slides.pdf): the final presentation
+- [docs/generative_ai_usage.pdf](docs/generative_ai_usage.pdf): how we used generative AI
 - [docs/evaluation.md](docs/evaluation.md) and [docs/datacollection.md](docs/datacollection.md): how the search was
   measured and how the data was built
 - [CHANGELOG.md](CHANGELOG.md): what changed for users in each release
