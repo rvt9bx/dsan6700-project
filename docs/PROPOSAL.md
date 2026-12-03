@@ -19,9 +19,6 @@ This product will have 2 main targets:
 
 Our app will give each person an equal say in group settings and ease a lot of personal stress in individual ones.
 
-## Stakeholders
-<!-- TODO: the user, legal and compliance, product, leadership, the engineers (us): what each one cares about. -->
-
 ## Data
 We will use movie data from IMDB and TMDB. IMDB has movie information available to download in multiple gzipped .tsv
 files, which we will download, combine, and filter in order to get a baseline dataset of popular movies. Then, to
@@ -119,9 +116,6 @@ evaluation of group satisfaction, or improve the application’s overall scalabi
 major components, including data collection and preprocessing, semantic retrieval and recommendation logic, backend and
 database development, frontend development, deployment, and evaluation to ensure we carry out and manage the project
 effectively within our constraints.
-
-## Goals
-<!-- TODO: Certain / Likely / Stretch. -->
 
 ## Citations
 - ACM Digital Library: A Survey on Group Recommender Systems: Evaluation Techniques and Metrics
