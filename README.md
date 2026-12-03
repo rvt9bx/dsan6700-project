@@ -107,9 +107,9 @@ The movie data is not in git. It is rebuilt from its public sources, or restored
 
 | Step | Command | Needs | Time |
 |---|---|---|---|
-| Download and clean IMDb's lists | `uv run movierec-collect` (first part) | internet | TODO: confirm |
-| Add each movie's details from TMDB | `uv run movierec-collect` (second part) | `TMDB_API_KEY` | several hours (TMDB's rate limit); TODO: confirm |
-| Embed the movies into Qdrant | `docker compose run --rm ingest` | the Parquet | 15 minutes or more |
+| Download and clean IMDb's lists | `uv run movierec-collect` (first part) | internet | 30 sec |
+| Add each movie's details from TMDB | `uv run movierec-collect` (second part) | `TMDB_API_KEY` | 2-4 hours (TMDB's rate limit) |
+| Embed the movies into Qdrant | `docker compose run --rm ingest` | the Parquet | 15-20 minutes w/ bge-small |
 | **Or** restore the vectors from a backup | `scripts/restore.sh <snapshot>` | a snapshot | seconds |
 
 `movierec-collect` writes `data/clean/tmdb_movies.parquet`; [docs/datacollection.md](docs/datacollection.md) explains
