@@ -2,13 +2,14 @@
 
 <!--next-version-placeholder-->
 
-## v0.2.0 (12/01/2026)
+## v0.2.0 (12/02/2026)
 
 ### Added
 
 - Group recommendations: each person describes what they want, and the app picks one movie for the group, with alternates
 - Choose how the group's picks are combined: Nash (default, favors movies everyone likes), average, geometric mean, or least misery
 - Filter recommendations by genre and release year
+- A "How it works" page with an FAQ, opened from the "How it works" button
 - Real movie data: about 30,000 movies from IMDb and TMDB, searched by meaning in a vector database
 - Posters, release years, and genres on every recommendation
 - Share or copy tonight's pick, reuse your last group, and change your pick before the search
