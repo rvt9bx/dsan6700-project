@@ -330,7 +330,7 @@ def test_a_completed_job_is_counted(monkeypatch):
         )
 
     def fast_and_completed():
-        # the series the SLO (docs/discussion.md) counts as good: if this test breaks, fix the
+        # the series the SLO (docs/discussion.pdf) counts as good: if this test breaks, fix the
         # SLO panels in monitoring/grafana/dashboards/movierec.json too
         return REGISTRY.get_sample_value(
             "movierec_recommend_job_duration_seconds_bucket",
