@@ -7,11 +7,11 @@ step says "from your laptop".
 | Section | Status |
 |---|---|
 | [Fresh install](#fresh-install) | Commands written (#91); to be run end to end on a new instance |
-| [Deploy](#deploy) | Commands written and tested locally 2026-11-30 (#91); Jetstream run to be recorded |
-| [Rollback](#rollback) | Commands written and tested locally 2026-11-24 and 2026-11-30 (#91); Jetstream run to be recorded |
+| [Deploy](#deploy) | Done, tested on Jetstream2 2026-12-03 with v0.2.0 (#126) |
+| [Rollback](#rollback) | Done, by hand on Jetstream2 2026-12-03 (#126); automatic rollback tested locally 2026-11-30 (#91) |
 | [Backup](#backup) | Done, tested on Jetstream2 2026-11-29 (#107) |
 | [Restore](#restore) | Done, tested on Jetstream2 2026-11-29 (#107) |
-| [Reboot](#reboot) | Unshelve recorded 2026-11-30 (#91); `sudo reboot` to be recorded |
+| [Reboot](#reboot) | Done: unshelve 2026-11-30 (#91) and `sudo reboot` 2026-12-03 (#126), both on Jetstream2 |
 
 ## Fresh install
 
@@ -90,11 +90,11 @@ containers, waits for `/health` and `/ready`, checks the app runs the pulled ima
 [known good answers](../scripts/known_good.json), writes a line to `deploy.log`, and removes older app images (keeping
 this one and the previous one).
 
-Expected output (from a test run on 2026-11-30; the Jetstream run is to be recorded here):
+Expected output (Jetstream2, 2026-12-03, the first deploy of v0.2.0; Docker's download lines left out):
 
 ```
 ==> Pulling ghcr.io/rvt9bx/dsan6700-project:v0.2.0
-    digest sha256:...
+    digest sha256:8343b5c0f00cf3be662f4d460120f1d111de831f7521fbb17635f138ffd37aaf
 ==> Saving MOVIEREC_IMAGE in .env
 ==> Starting the stack with v0.2.0
 ==> Waiting for /health (up to 60s)
@@ -106,10 +106,9 @@ PASS  3 horror               top pick 'Ghosthouse' ['Horror']
 PASS  4 group heist          top pick 'The Maiden Heist' ['Comedy', 'Crime']
 PASS  5 romance filter       top pick 'A Story About Love' ['Drama', 'Romance']
 known-good answers: 5/5 passed
-Deployed v0.2.0 (ghcr.io/rvt9bx/dsan6700-project:v0.2.0@sha256:...). Logged in deploy.log.
+Deployed v0.2.0 (ghcr.io/rvt9bx/dsan6700-project:v0.2.0@sha256:8343b5c0f00cf3be662f4d460120f1d111de831f7521fbb17635f138ffd37aaf). Logged in deploy.log.
 ==> Removing older app images (keeping this one and the previous one)
-    removed ghcr.io/rvt9bx/dsan6700-project:sha-...
-Disk: ... free of 19G
+Disk: 1.5G free of 19G
 ```
 
 Every deploy adds one line to `~/dsan6700-project/deploy.log`:
@@ -123,6 +122,15 @@ tail -3 deploy.log
 ```
 
 `result=` is `ok`, `failed(<the check that failed>)`, or `ok(automatic rollback from <version>)`.
+
+If `Disk:` shows under about 2G free, clear what deploys don't remove (on 2026-12-03 this took 1.5G to 2.4G):
+
+```bash
+docker rmi movierec:latest           # an old image built on the instance, if it is there
+sudo apt-get clean                   # Ubuntu's cache of downloaded packages
+sudo journalctl --vacuum-size=100M   # old system logs
+df -h /
+```
 
 The known good answers can also be asked any time, from anywhere:
 
@@ -171,6 +179,16 @@ tail -5 deploy.log                                   # the "previous=" of the la
 
 Expected output: the same as [Deploy](#deploy), with that version. The previous version is still on the instance, so
 this is immediate; older ones are pulled again from the registry first, which takes about a minute.
+
+**Rollback result (Jetstream2, 2026-12-03):** v0.2.0 was deployed, then rolled back by hand to the version before it,
+then deployed forward again. Each time: `Image is up to date` (no download), the app healthy in about 8 s,
+`known-good answers: 5/5 passed`. `tail -3 deploy.log` (digests shortened here):
+
+```
+2026-12-03T04:34:09Z user=exouser version=v0.2.0 previous=...:sha-56b66ccb...@sha256:7600112f... new=...:v0.2.0@sha256:8343b5c0... result=ok
+2026-12-03T04:36:51Z user=exouser version=sha-56b66ccb0f708edfc433ad5409dd568e71936e62 previous=...:v0.2.0@sha256:8343b5c0... new=...:sha-56b66ccb...@sha256:7600112f... result=ok
+2026-12-03T04:37:59Z user=exouser version=v0.2.0 previous=...:sha-56b66ccb...@sha256:7600112f... new=...:v0.2.0@sha256:8343b5c0... result=ok
+```
 
 ## Backup
 
@@ -276,7 +294,26 @@ same as before the reboot.
 `{"status":"ready"}`, the home page 200, the HTTPS certificate valid (Caddy keeps it in its volume), and the known
 good answers 5/5.
 
-**After `sudo reboot`:** to be recorded (#91).
+**After `sudo reboot` (2026-12-03, Jetstream2):** nothing was started by hand. Two minutes later `docker compose ps`
+showed all five containers `Up`, with app, qdrant, prometheus and grafana `(healthy)`, and the app on the version in
+`.env`:
+
+```
+NAME                            IMAGE                                                  STATUS                   PORTS
+dsan6700-project-app-1          ghcr.io/rvt9bx/dsan6700-project:v0.2.0@sha256:8343...  Up 2 minutes (healthy)   127.0.0.1:8080->8080/tcp
+dsan6700-project-caddy-1        caddy:2.11.9-alpine@sha256:003a...                     Up 2 minutes             0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp, 0.0.0.0:443->443/udp
+dsan6700-project-grafana-1      grafana/grafana:12.1.0                                 Up 2 minutes (healthy)   127.0.0.1:3000->3000/tcp
+dsan6700-project-prometheus-1   prom/prometheus:v3.5.0                                 Up 2 minutes (healthy)   127.0.0.1:9090->9090/tcp
+dsan6700-project-qdrant-1       qdrant/qdrant:v1.20.0                                  Up 2 minutes (healthy)   6333-6334/tcp
+```
+
+Only Caddy listens on the internet (80 and 443); the app, Grafana and Prometheus are on 127.0.0.1 and Qdrant is not
+published. `curl -s localhost:8080/ready` gave `{"status":"ready"}`. From a laptop: `/ready` over https 200
+`{"status":"ready"}`, http answered `308 Permanent Redirect`, port 8080 did not connect, and the known good answers
+5/5.
+
+If you connected with VS Code's Remote-SSH, the window hangs after the reboot: choose **Close Remote Connection**, wait
+a minute or two, then **Connect to Host** again.
 
 If the site doesn't load from your laptop right after an unshelve, your computer may still remember the hostname from
 while the instance was shelved, when it had no address. Wait a few minutes, or on a Mac clear the cache with
