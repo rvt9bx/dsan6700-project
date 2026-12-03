@@ -1,3 +1,5 @@
+"""Typed settings read from the environment (.env), checked at startup."""
+
 from pathlib import Path
 from typing import Literal
 

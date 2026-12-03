@@ -1,3 +1,5 @@
+"""Pydantic request and response models for the API, validated at the edge."""
+
 from typing import Annotated, Literal
 
 from pydantic import (
